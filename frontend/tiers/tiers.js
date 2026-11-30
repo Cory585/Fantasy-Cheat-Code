@@ -139,18 +139,28 @@
     const id = ++requestId;
     renderControls();
     writeUrl();
-    renderMessage("Loading tiers…");
+    // Switching position or horizon keeps the current tiers on screen (dimmed) until the
+    // new ones arrive. Swapping them for a one-line "Loading" message shrank the page, and
+    // the browser snapped someone who had scrolled down to the controls back to the top.
+    if (els.list.querySelector(".tier-row")) {
+      els.list.setAttribute("aria-busy", "true");
+      els.status.textContent = "Loading tiers…";
+    } else {
+      renderMessage("Loading tiers…");
+    }
     const params = new URLSearchParams({ position: state.position, horizon: state.horizon, teams: state.teams });
     let result;
     try {
       result = await getJson(`/tiers?${params}`, "Couldn't load tiers");
     } catch (error) {
       if (id !== requestId) return;
+      els.list.removeAttribute("aria-busy");
       els.list.replaceChildren(errorBlock(error, load, { tag: "li" }));
       els.status.textContent = ""; // the error block announces itself
       return;
     }
     if (id !== requestId) return;
+    els.list.removeAttribute("aria-busy");
 
     if (!result.tiers.length && result.horizon === "week") {
       if (!state.horizonChosen) {

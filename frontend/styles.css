@@ -1070,6 +1070,14 @@ main {
   margin: 1rem 0 0;
   padding: 0;
   list-style: none;
+  transition: opacity 0.15s ease;
+}
+
+/* The old tiers stay put, dimmed, while the next position loads (see tiers.js). */
+.tier-list[aria-busy="true"] { opacity: 0.55; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tier-list { transition: none; }
 }
 
 .tier-row {
