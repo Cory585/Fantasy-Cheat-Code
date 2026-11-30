@@ -26,6 +26,8 @@
      red-green color blindness (protan, deutan) and with tritan vision. */
   --good: #1d63a6;
   --bad: #b3470c;
+  /* A start/sit "lean": between a confident call (--good) and a toss-up (--side-b). */
+  --lean: color-mix(in srgb, var(--good) 55%, var(--muted));
   /* Rank bars on the defense page: top of the league → middle → bottom, blue → yellow →
      vermillion so the ends never meet in a red-green blind spot. Ranks are also printed. */
   --meter-top: #2b6cb0;
@@ -1271,9 +1273,8 @@ main {
   background: var(--surface);
 }
 
-.ss-verdict.tone-lean { --tone: var(--turf); }
+.ss-verdict.tone-lean { --tone: var(--lean); }
 .ss-verdict.tone-close { --tone: var(--side-b); }
-:root[data-theme="dark"] .ss-verdict.tone-lean { --tone: var(--good); }
 
 .ss-verdict-head {
   display: flex;
@@ -1366,8 +1367,8 @@ main {
   opacity: 0.45;
 }
 
-.ss-range-row.is-start .ss-range-bar { background: var(--turf); opacity: 1; }
-:root[data-theme="dark"] .ss-range-row.is-start .ss-range-bar { background: var(--good); }
+/* The same "start" color as the cards and calls (it was turf green here, blue there). */
+.ss-range-row.is-start .ss-range-bar { background: var(--good); opacity: 1; }
 
 .ss-range-mark {
   position: absolute;
@@ -2327,10 +2328,9 @@ body[data-mode="compare"] .lineup-only { display: none; }
   background: var(--surface);
 }
 
-.ss-close.tone-lean, .ss-dot.tone-lean { --tone: var(--turf); }
+.ss-close.tone-lean, .ss-dot.tone-lean { --tone: var(--lean); }
 .ss-close.tone-good, .ss-dot.tone-good { --tone: var(--good); }
 .ss-dot.tone-close { --tone: var(--side-b); }
-:root[data-theme="dark"] .ss-close.tone-lean, :root[data-theme="dark"] .ss-dot.tone-lean { --tone: var(--good); }
 
 .ss-close p { margin: 0; }
 .ss-close-title { font-weight: 600; overflow-wrap: anywhere; }
@@ -3139,7 +3139,9 @@ th[aria-sort="descending"] .df-sort.is-active::after { content: " \25BC"; }
   font-size: 0.75rem;
   text-align: center;
 }
-.tag-chip[aria-pressed="true"] .tag-chip-count { background: rgba(255, 255, 255, 0.25); color: var(--on-color); }
+/* A darker tint under white text in light mode (white on a white tint failed contrast). */
+.tag-chip[aria-pressed="true"] .tag-chip-count { background: rgba(0, 0, 0, 0.2); color: var(--on-color); }
+:root[data-theme="dark"] .tag-chip[aria-pressed="true"] .tag-chip-count { background: rgba(255, 255, 255, 0.25); }
 
 /* Each chip and pill carries its category class, which sets its color: blue, vermillion,
    reddish purple, and a neutral, chosen to stay apart with color blindness (the old green
@@ -3177,7 +3179,7 @@ th[aria-sort="descending"] .df-sort.is-active::after { content: " \25BC"; }
 
 .tag-pill {
   padding: 0.0625rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tag) 70%, transparent);
   border-radius: 999px;
   color: var(--ink);
   font-size: 0.75rem;

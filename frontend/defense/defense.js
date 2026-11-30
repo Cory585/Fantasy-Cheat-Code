@@ -69,8 +69,10 @@
     const pct = teams > 1 ? Math.round(((teams - rank) / (teams - 1)) * 100) : 100;
     fill.style.width = `${pct}%`;
     fill.style.background = pct >= 50
-      ? `color-mix(in oklch, var(--meter-top) ${(pct - 50) * 2}%, var(--meter-mid))`
-      : `color-mix(in oklch, var(--meter-mid) ${pct * 2}%, var(--meter-bottom))`;
+      // oklab, not oklch: oklch takes the short way round the hue wheel from blue to yellow,
+      // through green, which a red-green color-blind reader can't tell from the vermillion end.
+      ? `color-mix(in oklab, var(--meter-top) ${(pct - 50) * 2}%, var(--meter-mid))`
+      : `color-mix(in oklab, var(--meter-mid) ${pct * 2}%, var(--meter-bottom))`;
     track.append(fill);
     return track;
   }
