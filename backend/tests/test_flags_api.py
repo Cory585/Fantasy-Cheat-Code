@@ -78,3 +78,13 @@ def test_store_failure_is_a_503(key, tmp_path):
     app.dependency_overrides[get_league_store] = lambda: Broken(tmp_path / "x.db")
     resp = client.get("/flags", headers=headers(key))
     assert resp.status_code == 503 and "disk on fire" not in resp.text
+
+
+def test_server_wide_flag_cap(key, tmp_path):
+    app.dependency_overrides[get_league_store] = lambda: store
+    store = LeagueStore(tmp_path / "small.db", max_flags_total=2)
+    other = secrets.token_urlsafe(32)
+    assert client.put("/flags/a", headers=headers(key)).status_code == 200
+    assert client.put("/flags/b", headers=headers(other)).status_code == 200
+    full = client.put("/flags/c", headers=headers(key))
+    assert full.status_code == 503 and full.json()["code"] == "flags_full"

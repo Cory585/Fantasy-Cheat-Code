@@ -11,7 +11,7 @@ from fastapi import APIRouter, Path, Response
 
 from app.api.errors import ApiError
 from app.api.leagues import Owner, Store, _unavailable
-from app.data.league_store import FlagLimitReached, LeagueStoreError
+from app.data.league_store import FlagLimitReached, LeagueStoreError, StoreFull
 from app.models.flags import MAX_FLAGS, FlagList
 from app.models.league import PlayerId
 
@@ -37,6 +37,8 @@ def add_flag(player_id: FlagId, owner: Owner, store: Store) -> FlagList:
     except FlagLimitReached as error:
         raise ApiError(409, "flag_limit",
                        f"You can flag up to {MAX_FLAGS} players. Unflag one to add another.") from error
+    except StoreFull as error:
+        raise ApiError(503, "flags_full", "The server can't hold any more flagged players right now.") from error
     except LeagueStoreError as error:
         raise _unavailable(error) from error
 

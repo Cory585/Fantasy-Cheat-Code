@@ -484,7 +484,8 @@ def get_tier_service(
     return TierService(repo.list(), ValuationService(repo, outlooks))
 
 
-_league_store = LeagueStore(settings.league_db_path, max_total=settings.max_stored_leagues)
+_league_store = LeagueStore(settings.league_db_path, max_total=settings.max_stored_leagues,
+                            max_flags_total=settings.max_stored_flags)
 
 
 def get_league_store() -> LeagueStore:

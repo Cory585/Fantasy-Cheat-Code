@@ -94,9 +94,10 @@ def add_version_column(conn: sqlite3.Connection) -> None:
 
 
 class LeagueStore:
-    def __init__(self, path: Path, max_total: int = 100_000):
+    def __init__(self, path: Path, max_total: int = 100_000, max_flags_total: int = 1_000_000):
         self._path = path
         self._max_total = max_total
+        self._max_flags_total = max_flags_total
         self._lock = threading.Lock()
         self._migrated = False
 
@@ -207,6 +208,10 @@ class LeagueStore:
             (count,) = conn.execute("SELECT COUNT(*) FROM flags WHERE owner = ?", (owner,)).fetchone()
             if count >= limit:
                 raise FlagLimitReached
+            # Profile keys are made by clients, so cap the whole table too, as with leagues.
+            (total,) = conn.execute("SELECT COUNT(*) FROM flags").fetchone()
+            if total >= self._max_flags_total:
+                raise StoreFull
             conn.execute("INSERT INTO flags (owner, player_id, added_at) VALUES (?, ?, ?)",
                          (owner, player_id, time.time()))
 
