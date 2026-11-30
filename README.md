@@ -153,6 +153,7 @@ says its stats aren't available yet.
 | `GET /players?position=RB`, `GET /players/{id}` | Player pool |
 | `GET /players/{id}/profile` | Bio, career and college stats, combine |
 | `GET /tags`, `GET /tags?player={id}` | Player tags (slot receiver, workhorse back, hot streak, ...) with what earns each and who has them |
+| `GET /injuries?week=10` | The week's injury report for fantasy players (latest by default), new injuries first |
 | `POST /trades/analyze` | Trade values for both sides (FLEX and SUPERFLEX spots count) |
 | `GET /start-sit?player=7564&player=6794&week=11` | Who to start, with confidence and reasons |
 | `POST /start-sit/lineup` | Best lineup from a roster for a week |
@@ -163,6 +164,7 @@ says its stats aren't available yet.
 | `GET /defenses/{team}` | One defense by position group and unit, with league ranks, fantasy points allowed, and next games' DST projections |
 | `GET /leagues`, `POST /leagues` | The leagues on a profile (`X-Profile-Key` header), and adding one |
 | `GET /leagues/{id}`, `PUT /leagues/{id}`, `DELETE /leagues/{id}` | One league: read, save (send `If-Match` with its `version` to refuse overwriting a newer save: `409 league_conflict`), remove |
+| `GET /flags`, `PUT /flags/{player_id}`, `DELETE /flags/{player_id}` | Flagged players (waiver targets) on a profile (`X-Profile-Key` header): list, flag, unflag; up to 100 |
 
 Example trade:
 
