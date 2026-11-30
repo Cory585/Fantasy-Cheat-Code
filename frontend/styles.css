@@ -246,8 +246,9 @@ button, input, select { font: inherit; color: inherit; }
 }
 
 /* On a phone the four Weekly tabs don't fit one line: lay them out two to a row, so the
-   fourth doesn't sit alone under the other three. */
-@media (max-width: 480px) {
+   fourth doesn't sit alone under the other three. Narrower than 360px two tabs may not fit
+   side by side, so they wrap as usual. */
+@media (min-width: 360px) and (max-width: 480px) {
   .nav-group:has(li:nth-child(4)) ul { display: grid; grid-template-columns: repeat(2, max-content); }
 }
 
