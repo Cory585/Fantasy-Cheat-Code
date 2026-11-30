@@ -316,7 +316,7 @@
   }
 
   async function loadAll() {
-    els.newList.replaceChildren(el("li", "result-empty", "Loading the injury report…"));
+    els.newList.replaceChildren(el("li", "result-empty", "Loading the injury reportâ€¦"));
     try {
       [state.players] = await Promise.all([loadPlayers(), loadLeagues(), loadFlags()]);
     } catch (error) {
