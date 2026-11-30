@@ -17,6 +17,7 @@ window.Flags = (() => {
   let request = null;
   const listeners = new Set();
   const buttons = new Map(); // player id -> Set of toggles on the page
+  const saving = new Set(); // player ids with a save on its way
 
   function load({ fresh = false } = {}) {
     if (!request || fresh) {
@@ -97,6 +98,18 @@ window.Flags = (() => {
   // Flags or unflags a player. `toggle` is the button that was pressed, if any. Resolves to
   // the error when the save failed (the change is put back), or null.
   async function toggleFlag(player, toggle = null) {
+    // One save per player at a time: a second click while the first is on its way would race
+    // it (the earlier PUT's answer could undo a later DELETE on the page), so it's ignored.
+    if (saving.has(player.id)) return null;
+    saving.add(player.id);
+    try {
+      return await saveFlag(player, toggle);
+    } finally {
+      saving.delete(player.id);
+    }
+  }
+
+  async function saveFlag(player, toggle) {
     const wasOn = ids.has(player.id);
     // Show the change at once; put it back if the save fails.
     const next = new Set(ids);

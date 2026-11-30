@@ -198,7 +198,7 @@
     const text = el("div", "finder-text");
     const name = el("a", "ss-chip-name", player.name);
     name.href = profileUrl(player.id);
-    text.append(name, el("span", "player-meta", `${player.position}, ${player.team}`));
+    text.append(name, el("span", "player-meta", [player.position, player.team].filter(Boolean).join(", ")));
     const onRoster = state.leagues.filter((l) => l.roster.includes(player.id)).map((l) => l.name);
     if (onRoster.length) text.append(el("span", "flagged-rostered", `On your roster in ${onRoster.join(", ")}`));
 
@@ -315,7 +315,10 @@
     });
     $("injury-setup").addEventListener("submit", (event) => event.preventDefault());
     // Flagging from a row, or another tab changing leagues or flags, can change what's shown.
-    Flags.onChange(() => render());
+    Flags.onChange(() => {
+      state.flagsFailed = false; // the flags just loaded (here or after another tab's change)
+      render();
+    });
     Store.onChange(async () => {
       await loadLeagues();
       render();
