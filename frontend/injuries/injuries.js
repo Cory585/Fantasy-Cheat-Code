@@ -169,10 +169,15 @@
     fill(els.newList, fresh, setup || el("li", "roster-empty", emptyText("new")));
     fill(els.stillList, still, setup ? null : el("li", "roster-empty", emptyText("still")));
     const week = state.report.week;
-    els.newNote.textContent = week == null
+    if (setup) {
+      els.newNote.textContent = "";
+      els.stillNote.textContent = "";
+    } else {
+      els.newNote.textContent = week == null
       ? "There's no weekly injury report yet, so nobody can be marked new."
-      : `${plural(fresh.length, "player")} who weren't on their team's previous report.`;
-    els.stillNote.textContent = `${plural(still.length, "player")} listed last time too, or out long term.`;
+        : `${plural(fresh.length, "player")} who weren't on their team's previous report.`;
+      els.stillNote.textContent = `${plural(still.length, "player")} listed last time too, or out long term.`;
+    }
     els.status.textContent = week == null
       ? "Showing the latest synced injury statuses. A weekly report appears once injuries are collected."
       : `Week ${week} injury report, ${state.report.season} season.`;
@@ -199,7 +204,14 @@
 
     const side = el("div", "flagged-side");
     const label = entry.status || entry.practice || "Listed";
-    const badge = el("span", `injury-badge ${STATUS_CLASS[entry.status] || "is-practice"}`, label);
+    const badge = el("span", `injury-badge ${STATUS_CLASS[entry.status] || "is-practice"}`);
+    // "IR" keeps the badge short beside long names on a phone; the full words are read out.
+    if (entry.status === "Injured reserve") {
+      badge.title = label;
+      badge.append(el("span", null, "IR"), el("span", "visually-hidden", ` (${label})`));
+    } else {
+      badge.textContent = label;
+    }
     side.append(badge, Flags.button(player, { compact: true }));
 
     const details = el("p", "injury-details");
@@ -238,6 +250,14 @@
         writeUrl();
         loadReport();
         return;
+      }
+      if (state.report) {
+        // Keep showing the last report that loaded, and put the week control and URL back
+        // to it, so a filter click afterwards doesn't draw one week under another's label.
+        const shown = state.report.week;
+        state.week = shown === state.report.weeks.at(-1) ? null : shown;
+        renderWeeks();
+        writeUrl();
       }
       els.newList.replaceChildren(errorBlock(error, loadReport, { tag: "li" }));
       els.stillList.replaceChildren();

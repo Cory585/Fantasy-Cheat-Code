@@ -24,6 +24,8 @@ PRACTICE = {
     "Limited Participation in Practice": "Limited in practice",
     "Full Participation in Practice": "Full practice",
 }
+# Game statuses the report can give; anything else (e.g. an old "Note") is no status.
+GAME_STATUSES = {"Out", "Doubtful", "Questionable"}
 # Most serious first, for ordering a report.
 SEVERITY = {"Injured reserve": 0, "Out": 1, "Doubtful": 2, "Questionable": 3, None: 4}
 
@@ -91,7 +93,7 @@ def build_reports(conn: sqlite3.Connection | None, season: int | None, players: 
         player_id = gsis_to_id.get(gsis)
         if player_id is None:
             continue
-        row = _Row(status, PRACTICE.get(practice, practice), injury)
+        row = _Row(status if status in GAME_STATUSES else None, PRACTICE.get(practice, practice), injury)
         if _injured(row):
             by_week.setdefault(week, {})[player_id] = row
             team_of[(week, player_id)] = team

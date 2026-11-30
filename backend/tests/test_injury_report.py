@@ -37,6 +37,7 @@ def conn(tmp_path):
         # BBB has a bye in week 2, so week 3 compares with week 1: te1 isn't new.
         report("g3", 3, "BBB", "Doubtful"),
         report("g4", 3, "BBB", None, "Did Not Participate In Practice", "Not injury related - resting player"),
+        report("g4", 1, "BBB", "Note", "Full Participation in Practice"),  # not a game status
     ])
     yield conn
     conn.close()
@@ -57,6 +58,7 @@ def test_new_injuries_compare_with_the_teams_previous_report(conn):
     week3 = by_id(reports.weeks[3])
     assert not week3["te1"].new and week3["te1"].last_week == "Questionable"  # bye in week 2
     assert "qb1" not in week3  # a rest day isn't an injury
+    assert "qb1" not in week1  # nor is a "Note" with a full practice
 
 
 def test_latest_week_adds_synced_long_term_injuries(conn):
