@@ -30,6 +30,7 @@
     ["status", "Status"],
   ];
   const SORTS = ["tags", "proj", "recent"];
+  const SAVED_NOTE = "Saved with your leagues, so they follow your profile to other devices.";
 
   const state = {
     players: new Map(),
@@ -303,7 +304,7 @@
     state.loaded = true;
     els.search.disabled = false;
     els.search.placeholder = "Search name, team, position, or college";
-    els.status.textContent = "Saved with your leagues, so they follow your profile to other devices.";
+    els.status.textContent = SAVED_NOTE;
     writeUrl();
     render();
   }
@@ -320,7 +321,7 @@
       onPick: async (player) => {
         const failure = await Flags.toggle(player);
         // Shown under the heading too: there's no button on the page to mark.
-        els.status.textContent = failure ? `Couldn't flag ${player.name}. ${failure.message}` : "";
+        els.status.textContent = failure ? `Couldn't flag ${player.name}. ${failure.message}` : SAVED_NOTE;
       },
     });
     render();
