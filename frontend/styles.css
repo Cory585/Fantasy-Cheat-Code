@@ -434,8 +434,23 @@ select { cursor: pointer; }
 .theme-toggle.is-dark .theme-icon-moon { display: none; }
 .theme-toggle.is-dark .theme-icon-sun { display: block; }
 
-@media (max-width: 480px) {
-  .theme-toggle { width: 2.75rem; height: 2.75rem; }
+/* The switch only floats when the window is wide enough to leave it a margin beside the
+   page column (1120px + 1.5rem padding + the switch and its 1.25rem gaps). Narrower, a
+   floating switch sits on top of buttons, rows, and search results, so it stays at the top
+   right of the page, level with the site name, and scrolls away with the nav. */
+@media (max-width: 1259px) {
+  .theme-toggle {
+    position: absolute;
+    top: 0.375rem;
+    right: max(1rem, env(safe-area-inset-right));
+    bottom: auto;
+    width: 2.5rem;
+    height: 2.5rem;
+    box-shadow: none;
+  }
+  .theme-icon { width: 1.25rem; height: 1.25rem; }
+  /* Keep the site name clear of the switch. */
+  .site-name { margin-right: 3rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
