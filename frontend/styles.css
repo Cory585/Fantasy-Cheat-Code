@@ -22,12 +22,15 @@
   --chalk-text: rgba(255, 255, 255, 0.92); /* yard numbers: brighter than the lines for legibility */
   --side-a: #2952a3;
   --side-b: #97600f; /* deep enough for white text (5.3:1) */
-  --good: #23704b;
-  --bad: #a8372b;
-  /* Rank bars on the defense page: top of the league → middle → bottom. */
-  --meter-top: #2e9a5c;
-  --meter-mid: #e0a526;
-  --meter-bottom: #d0453a;
+  /* Good and bad are blue and vermillion, not green and red: the pair stays far apart with
+     red-green color blindness (protan, deutan) and with tritan vision. */
+  --good: #1d63a6;
+  --bad: #b3470c;
+  /* Rank bars on the defense page: top of the league → middle → bottom, blue → yellow →
+     vermillion so the ends never meet in a red-green blind spot. Ranks are also printed. */
+  --meter-top: #2b6cb0;
+  --meter-mid: #e8b931;
+  --meter-bottom: #c2410c;
   --focus: #2952a3;
   --on-color: #fff; /* text on a filled --tag or --bad background */
 
@@ -58,11 +61,11 @@
   --chalk-text: rgba(228, 236, 231, 0.85);
   --side-a: #86a7ef;
   --side-b: #e3a74c;
-  --good: #6cc896;
-  --bad: #ef8a7d;
-  --meter-top: #5cc48a;
-  --meter-mid: #ecc04f;
-  --meter-bottom: #ea6f62;
+  --good: #7ab8f5;
+  --bad: #f2925e;
+  --meter-top: #5a9ee6;
+  --meter-mid: #f0c94a;
+  --meter-bottom: #e8743a;
   --focus: #86a7ef;
   --on-color: #101a15; /* the dark-mode accents are light, so text on them is dark */
   color-scheme: dark;
@@ -1467,24 +1470,25 @@ main {
 
 /* ---------- Draft masterclass ---------- */
 
-/* Position colors: a fixed categorical order, validated for color-vision deficiency
-   on both surfaces. Every colored mark also carries the position as text. */
+/* Position colors: the Okabe-Ito palette, made to stay distinguishable with protan, deutan,
+   and tritan color vision (the old greens, orange, and amber ran together with red-green
+   color blindness). Every colored mark also carries the position as text. */
 :root {
-  --pos-QB: #2a78d6;
-  --pos-RB: #eb6834;
-  --pos-WR: #1baf7a;
-  --pos-TE: #eda100;
-  --pos-K: #e87ba4;
-  --pos-DST: #008300;
+  --pos-QB: #0072b2;
+  --pos-RB: #d55e00;
+  --pos-WR: #009e73;
+  --pos-TE: #e69f00;
+  --pos-K: #cc79a7;
+  --pos-DST: #56b4e9;
 }
 
 :root[data-theme="dark"] {
-  --pos-QB: #3987e5;
-  --pos-RB: #d95926;
-  --pos-WR: #199e70;
-  --pos-TE: #c98500;
-  --pos-K: #d55181;
-  --pos-DST: #008300;
+  --pos-QB: #3d9be0;
+  --pos-RB: #e8743a;
+  --pos-WR: #1fb88a;
+  --pos-TE: #f0b429;
+  --pos-K: #d98cb8;
+  --pos-DST: #8fcdf2;
 }
 
 .pos-QB { --pos: var(--pos-QB); }
@@ -3122,11 +3126,13 @@ th[aria-sort="descending"] .df-sort.is-active::after { content: " \25BC"; }
 }
 .tag-chip[aria-pressed="true"] .tag-chip-count { background: rgba(255, 255, 255, 0.25); color: var(--on-color); }
 
-/* Each chip and pill carries its category class, which sets its color. */
-.tag-role { --tag: #2952a3; }
-.tag-usage { --tag: #2e6a4c; }
-.tag-trend { --tag: #97600f; }
-.tag-status { --tag: #6b5a7a; }
+/* Each chip and pill carries its category class, which sets its color: blue, vermillion,
+   reddish purple, and a neutral, chosen to stay apart with color blindness (the old green
+   and amber looked alike with red-green color blindness). Groups are also labeled. */
+.tag-role { --tag: #1f5fa8; }
+.tag-usage { --tag: #a3470d; }
+.tag-trend { --tag: #7a3d6e; }
+.tag-status { --tag: #4d5a52; }
 
 .finder-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 
@@ -3171,10 +3177,10 @@ a.tag-pill:hover { border-color: var(--tag); }
 .profile-tags { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 1rem 0 1.25rem; padding: 0; list-style: none; }
 .profile-tags .tag-pill { font-size: 0.8125rem; padding: 0.125rem 0.625rem; }
 
-:root[data-theme="dark"] .tag-role { --tag: #6f97e8; }
-:root[data-theme="dark"] .tag-usage { --tag: #4fae7f; }
-:root[data-theme="dark"] .tag-trend { --tag: #d39a3c; }
-:root[data-theme="dark"] .tag-status { --tag: #a790bd; }
+:root[data-theme="dark"] .tag-role { --tag: #78a6ec; }
+:root[data-theme="dark"] .tag-usage { --tag: #ee8f58; }
+:root[data-theme="dark"] .tag-trend { --tag: #d697c8; }
+:root[data-theme="dark"] .tag-status { --tag: #a9b5ad; }
 
 @media (max-width: 760px) {
   .finder-tags, .finder-results { padding: 1rem; }
