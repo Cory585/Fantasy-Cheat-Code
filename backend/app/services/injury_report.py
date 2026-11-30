@@ -26,6 +26,8 @@ PRACTICE = {
 }
 # Game statuses the report can give; anything else (e.g. an old "Note") is no status.
 GAME_STATUSES = {"Out", "Doubtful", "Questionable"}
+# Synced statuses added to the latest report for players teams no longer list.
+LONG_TERM = {"Injured reserve", "Out"}
 # Most serious first, for ordering a report.
 SEVERITY = {"Injured reserve": 0, "Out": 1, "Doubtful": 2, "Questionable": 3, None: 4}
 
@@ -56,13 +58,17 @@ class InjuryReports:
         return max(self.weeks) if self.weeks else None
 
     def week(self, week: int | None) -> list[InjuryEntry]:
-        """That week's report; for the latest week, plus long-term injuries from the sync."""
+        """That week's report; for the latest week, plus long-term injuries (IR, out) from the
+        sync. Without any report, every synced status is listed."""
         if week is None:
-            return list(self.synced)
-        entries = list(self.weeks.get(week, []))
-        if week == self.latest_week():
-            listed = {e.player_id for e in entries}
-            entries += [e for e in self.synced if e.player_id not in listed]
+            entries = list(self.synced)
+        else:
+            entries = list(self.weeks.get(week, []))
+            if week == self.latest_week():
+                # Only long-term statuses: a synced Questionable or Doubtful that's missing from
+                # the report is newer than it, so it isn't "still on the report".
+                listed = {e.player_id for e in entries}
+                entries += [e for e in self.synced if e.player_id not in listed and e.status in LONG_TERM]
         return sorted(entries, key=lambda e: (not e.new, SEVERITY.get(e.status, 4), e.player_id))
 
 

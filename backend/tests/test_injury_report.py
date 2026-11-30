@@ -16,6 +16,8 @@ PLAYERS = [
     Player(id="rb1", name="Back One", position="RB", team="AAA", espn_id=2),
     Player(id="te1", name="Tight One", position="TE", team="BBB", espn_id=3),
     Player(id="qb1", name="Passer One", position="QB", team="BBB", espn_id=4, injury_status="IR"),
+    # Synced as Questionable but not on any report: newer than the report, so not "still on it".
+    Player(id="k1", name="Kicker One", position="K", team="BBB", espn_id=5, injury_status="Q"),
 ]
 
 
@@ -66,12 +68,13 @@ def test_latest_week_adds_synced_long_term_injuries(conn):
     latest = by_id(reports.week(3))
     assert latest["qb1"].status == "Injured reserve" and latest["qb1"].source == "status"
     assert "qb1" not in by_id(reports.week(2))  # only the latest week
+    assert "k1" not in latest  # a synced Questionable isn't a long-term injury
 
 
 def test_without_a_database_only_synced_statuses(conn):
     reports = build_reports(None, 2026, PLAYERS)
     assert reports.latest_week() is None
-    assert [e.player_id for e in reports.week(None)] == ["qb1"]
+    assert [e.player_id for e in reports.week(None)] == ["qb1", "k1"]  # most serious first, not player order
 
 
 def test_api(conn):
@@ -92,7 +95,7 @@ def test_api_without_reports():
     reports = build_reports(None, 2026, PLAYERS)
     app.dependency_overrides[get_injury_reports] = lambda: reports
     body = client.get("/injuries").json()
-    assert body["week"] is None and body["weeks"] == [] and [p["player_id"] for p in body["players"]] == ["qb1"]
+    assert body["week"] is None and body["weeks"] == [] and [p["player_id"] for p in body["players"]] == ["qb1", "k1"]
 
 
 def test_loader_handles_a_broken_database(tmp_path):
