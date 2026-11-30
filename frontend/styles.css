@@ -77,6 +77,7 @@
 :root[data-land="profile"] { --land-hue: 322; --land-sat: 16%; }
 :root[data-land="finder"] { --land-hue: 206; --land-sat: 20%; }
 :root[data-land="flagged"] { --land-hue: 28; --land-sat: 22%; }
+:root[data-land="injuries"] { --land-hue: 352; --land-sat: 14%; }
 
 * { box-sizing: border-box; }
 
@@ -3231,6 +3232,34 @@ a.tag-pill:hover { border-color: var(--tag); }
 
 @media (prefers-reduced-motion: reduce) {
   .flag-toggle { transition: none; }
+}
+
+/* ---------- Injury report ---------- */
+
+.injury-field { display: grid; gap: 0.375rem; }
+.injury-field select { min-width: 10rem; }
+.injury-league .league-picker { margin: 0; }
+.injury-list[aria-busy="true"] { opacity: 0.55; transition: opacity 0.15s ease; }
+
+/* Each status has its own word on the badge; the fill only backs it up, and the four fills
+   differ in lightness as well as hue so they stay apart without color vision. */
+.injury-badge {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.injury-badge.is-ir { background: var(--ink); color: var(--surface); }
+.injury-badge.is-out { background: var(--bad); color: var(--on-color); }
+.injury-badge.is-doubtful { border-color: var(--bad); color: var(--bad); }
+.injury-badge.is-questionable { border-color: var(--side-b); color: var(--ink); background: color-mix(in srgb, var(--side-b) 16%, transparent); }
+.injury-badge.is-practice { border-color: var(--line); color: var(--muted); }
+.injury-details { grid-column: 2 / -1; margin: 0; color: var(--muted); font-size: 0.8125rem; }
+
+@media (max-width: 760px) {
+  .injury-details { grid-column: 1 / -1; }
 }
 .profile-tags[hidden] { display: none; }
 
