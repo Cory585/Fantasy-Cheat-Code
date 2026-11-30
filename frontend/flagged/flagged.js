@@ -259,6 +259,11 @@
     $("flagged-setup").addEventListener("submit", (event) => event.preventDefault());
     // A flag changed here (a row's toggle, the search) or in another tab: redraw the list.
     // Focus on a row's toggle that just unflagged its player moves to the list's heading.
+    // Another tab changed a roster: update the "On your roster" notes.
+    Store.onChange(async () => {
+      await rosters();
+      if (state.loaded) render();
+    });
     Flags.onChange(() => {
       const hadFocus = els.list.contains(document.activeElement);
       render();
@@ -312,9 +317,10 @@
       list: els.results,
       players: () => state.players,
       allowed: (p) => !Flags.has(p.id),
-      onPick: (player) => {
-        // Reuse the toggle's save, rollback, and announcement.
-        Flags.button(player).click();
+      onPick: async (player) => {
+        const failure = await Flags.toggle(player);
+        // Shown under the heading too: there's no button on the page to mark.
+        els.status.textContent = failure ? `Couldn't flag ${player.name}. ${failure.message}` : "";
       },
     });
     render();

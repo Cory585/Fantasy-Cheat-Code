@@ -94,7 +94,9 @@ window.Flags = (() => {
     return toggle;
   }
 
-  async function toggleFlag(player, toggle) {
+  // Flags or unflags a player. `toggle` is the button that was pressed, if any. Resolves to
+  // the error when the save failed (the change is put back), or null.
+  async function toggleFlag(player, toggle = null) {
     const wasOn = ids.has(player.id);
     // Show the change at once; put it back if the save fails.
     const next = new Set(ids);
@@ -102,8 +104,8 @@ window.Flags = (() => {
     else next.add(player.id);
     ids = next;
     syncAll();
-    toggle.setAttribute("aria-busy", "true");
-    toggle.classList.remove("has-error");
+    toggle?.setAttribute("aria-busy", "true");
+    toggle?.classList.remove("has-error");
     let failure = null;
     try {
       if (wasOn) await Store.flags.remove(player.id);
@@ -115,17 +117,20 @@ window.Flags = (() => {
       else back.delete(player.id);
       ids = back;
     }
-    toggle.removeAttribute("aria-busy");
+    toggle?.removeAttribute("aria-busy");
     syncAll();
     if (failure) {
       // Say why next to the button too (its title), not just to screen readers.
-      toggle.classList.add("has-error");
-      toggle.title = failure.message;
+      if (toggle) {
+        toggle.classList.add("has-error");
+        toggle.title = failure.message;
+      }
       announce(`Couldn't ${wasOn ? "unflag" : "flag"} ${player.name}. ${failure.message}`);
-      return;
+      return failure;
     }
     announce(wasOn ? `${player.name} unflagged.` : `${player.name} flagged as a waiver target.`);
     notify();
+    return null;
   }
 
   // One polite live region per page for flag results.
@@ -140,5 +145,5 @@ window.Flags = (() => {
     live.textContent = text;
   }
 
-  return { load, has, button, onChange, ids: () => ids };
+  return { load, has, button, toggle: (player) => toggleFlag(player), onChange, ids: () => ids };
 })();
