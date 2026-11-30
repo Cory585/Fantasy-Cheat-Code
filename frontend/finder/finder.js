@@ -174,7 +174,10 @@
     }
     const proj = el("span", "finder-proj");
     proj.append(el("strong", null, player.ros_projection.toFixed(0)), el("span", null, " pts ROS"));
-    item.append(avatar(player, "sm"), text, proj, tags);
+    const side = el("div", "flagged-side");
+    side.append(proj);
+    if (window.Flags) side.append(window.Flags.button(player, { compact: true }));
+    item.append(avatar(player, "sm"), text, side, tags);
     return item;
   }
 
@@ -254,6 +257,7 @@
     render();
     loadData();
     noteDataStatus();
+    window.Flags?.load().catch(() => {}); // rows show as unflagged until (or unless) the flags load
   }
 
   init();

@@ -76,6 +76,7 @@
 :root[data-land="team"] { --land-hue: 182; }
 :root[data-land="profile"] { --land-hue: 322; --land-sat: 16%; }
 :root[data-land="finder"] { --land-hue: 206; --land-sat: 20%; }
+:root[data-land="flagged"] { --land-hue: 28; --land-sat: 22%; }
 
 * { box-sizing: border-box; }
 
@@ -3177,6 +3178,59 @@ a.tag-pill:hover { border-color: var(--tag); }
 @media (max-width: 760px) {
   .finder-tags, .finder-results { padding: 1rem; }
   .finder-tags-list { grid-column: 1 / -1; }
+}
+
+/* ---------- Flagged players ---------- */
+
+/* The flag toggle: an outlined flag that fills in when the player is flagged. */
+.flag-toggle {
+  --flag: var(--side-b);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.flag-toggle.is-compact { justify-content: center; width: 2.25rem; padding: 0; }
+.flag-toggle:hover { border-color: var(--flag); }
+.flag-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.flag-toggle[aria-busy="true"] { cursor: progress; }
+.flag-toggle.has-error { border-color: var(--bad); }
+.flag-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.flag-toggle[aria-pressed="true"] { border-color: var(--flag); color: var(--flag); }
+.flag-toggle[aria-pressed="true"] .flag-cloth { fill: currentColor; }
+
+.flagged-add .search { max-width: 36rem; margin-top: 0.75rem; }
+.flagged-side { display: flex; align-items: center; gap: 0.75rem; }
+/* Rows here have room to wrap a long name rather than cut it off beside the flag. */
+.finder-item .ss-chip-name { white-space: normal; overflow-wrap: anywhere; }
+.flagged-rostered { color: var(--good); font-size: 0.8125rem; font-weight: 600; }
+.flagged-hits { align-self: center; margin-left: 0.25rem; color: var(--muted); font-size: 0.75rem; }
+.flagged-empty a { color: inherit; }
+#results-heading:focus { outline: none; }
+
+/* A player page's flag sits under the name. */
+.profile-flag { margin-top: 0.75rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .flag-toggle { transition: none; }
 }
 .profile-tags[hidden] { display: none; }
 
