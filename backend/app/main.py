@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from starlette.middleware.gzip import GZipMiddleware
 
 from app.api import dependencies
-from app.api import defenses, draft, errors, flags, leagues, live_draft, meta, players, start_sit, tags, tiers, trades
+from app.api import defenses, draft, errors, flags, injuries, leagues, live_draft, meta, players, start_sit, tags, tiers, trades
 from app.api.errors import error_response
 from app.api.static import SiteFiles
 from app.api.security import add_security_headers
@@ -178,6 +178,7 @@ app.include_router(tiers.router)
 app.include_router(leagues.router)
 app.include_router(flags.router)
 app.include_router(tags.router)
+app.include_router(injuries.router)
 
 
 @app.get("/health", tags=["meta"])

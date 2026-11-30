@@ -22,6 +22,7 @@ from app.models.trade import ScoringFormat
 from app.data import db
 from app.data.adp import load_adp
 from app.data.league_store import LeagueStore
+from app.services.injury_report import InjuryReports, build_reports
 from app.data.profile_cache import ProfileCache
 from app.data.sources.espn_athletes import EspnAthleteSource
 from app.data.sources.espn_draft import EspnDraftSource
@@ -89,6 +90,7 @@ class _Loaded:
     repo: PlayerRepository | None = None
     outlooks: dict[str, PlayerOutlook] = field(default_factory=dict)
     tags: dict[str, list[PlayerTag]] = field(default_factory=dict)
+    injuries: InjuryReports | None = None
     as_of: calendar.WeekState | None = None  # where the season stood for the projections
     # The week state for one day, so it's worked out once a day, not on every request.
     state_cache: tuple[date, calendar.WeekState] | None = None
@@ -130,6 +132,11 @@ class ReloadingPlayerData:
         data = self._loaded()
         season = data.meta.get("season")
         return data.tags, int(season) if season is not None else None
+
+    def injuries(self) -> InjuryReports:
+        """Each week's injury report, and who is new on it."""
+        data = self._loaded()
+        return data.injuries or InjuryReports(_season(data.meta), {}, [])
 
     def matchups(self) -> tuple[MatchupData, dict]:
         """Weekly matchup data and the player cache's metadata (season, weeks, scoring)."""
@@ -221,7 +228,8 @@ class ReloadingPlayerData:
             players = [calendar.rest_of_season(p, state.week, state.played) for p in data.players]
             outlooks = self._build_outlooks(players, data.meta, state.week, state.played)
         return replace(data, repo=InMemoryPlayerRepository(players), outlooks=outlooks,
-                       tags=self._build_tags(players, data.meta), as_of=state)
+                       tags=self._build_tags(players, data.meta), injuries=self._build_injuries(players, data.meta),
+                       as_of=state)
 
     def _load(self, versions: tuple, previous: _Loaded | None) -> _Loaded:
         try:
@@ -284,6 +292,20 @@ class ReloadingPlayerData:
         except (sqlite3.Error, KeyError, ValueError) as error:
             log.error("Couldn't build player tags from %s: %s", self._db_paths[0], error)
             return {}
+
+    def _build_injuries(self, players, meta: dict) -> InjuryReports:
+        season = _season(meta)
+        if not self._db_paths or not self._db_paths[0].exists() or season is None:
+            return build_reports(None, season, players)
+        try:
+            conn = sqlite3.connect(f"file:{self._db_paths[0]}?mode=ro", uri=True)
+            try:
+                return build_reports(conn, season, players)
+            finally:
+                conn.close()
+        except sqlite3.Error as error:
+            log.error("Couldn't build the injury report from %s: %s", self._db_paths[0], error)
+            return build_reports(None, season, players)
 
     def _load_adp(self) -> dict[int, float]:
         if not self._db_paths or not self._db_paths[0].exists():
@@ -367,6 +389,11 @@ def get_adp() -> dict[int, float]:
 def get_stat_tags() -> tuple[dict[str, list[PlayerTag]], int | None]:
     """Stat-based player tags (empty without a collected database) and their season."""
     return _data.tags()
+
+
+def get_injury_reports() -> InjuryReports:
+    """Each week's injury report (only synced injury statuses without a collected database)."""
+    return _data.injuries()
 
 
 def get_matchups() -> tuple[MatchupData, dict]:
