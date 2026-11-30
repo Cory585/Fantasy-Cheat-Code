@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from starlette.middleware.gzip import GZipMiddleware
 
 from app.api import dependencies
-from app.api import defenses, draft, errors, leagues, live_draft, meta, players, start_sit, tags, tiers, trades
+from app.api import defenses, draft, errors, flags, leagues, live_draft, meta, players, start_sit, tags, tiers, trades
 from app.api.errors import error_response
 from app.api.static import SiteFiles
 from app.api.security import add_security_headers
@@ -50,6 +50,10 @@ def _is_leagues(path: str) -> bool:
     return path == "/leagues" or path.startswith("/leagues/")
 
 
+def _is_flags(path: str) -> bool:
+    return path.startswith("/flags/")
+
+
 # Page loads fetch a handful of assets, so the general limit is generous. Endpoints that
 # trigger requests to outside providers get their own, much smaller, bucket. Making and
 # removing leagues writes to the server's storage, so it gets the strictest bucket; saving
@@ -62,6 +66,8 @@ limiter = RateLimiter(
         Rule("league-changes", burst=settings.league_change_burst, per_second=settings.league_change_per_second,
              matches=_is_leagues, methods=frozenset({"POST", "DELETE"})),
         Rule("league-edits", burst=60, per_second=1, matches=_is_leagues, methods=frozenset({"PUT"})),
+        # Flagging and unflagging players: one click each, so the same room as roster edits.
+        Rule("flag-edits", burst=60, per_second=1, matches=_is_flags, methods=frozenset({"PUT", "DELETE"})),
         # Connecting a live draft reads ESPN and holds the league's cookies in memory.
         Rule("live-draft-start", burst=6, per_second=0.05,
              matches=lambda path: path == "/draft/live", methods=frozenset({"POST"})),
@@ -170,6 +176,7 @@ app.include_router(start_sit.router)
 app.include_router(defenses.router)
 app.include_router(tiers.router)
 app.include_router(leagues.router)
+app.include_router(flags.router)
 app.include_router(tags.router)
 
 
