@@ -224,3 +224,12 @@ def test_data_saver_skips_the_portrait(page):
     expect(page.locator("canvas.star-portrait")).to_have_count(0)
     assert asked == []
     assert page.problems.errors == []
+
+
+def test_browser_bar_color_follows_the_site_theme(page):
+    page.goto("/")
+    bar = page.locator('meta[name="theme-color"]')
+    before = bar.get_attribute("content")
+    page.click("#theme-toggle")
+    after = bar.get_attribute("content")
+    assert {before, after} == {"#2e6a4c", "#121a16"}

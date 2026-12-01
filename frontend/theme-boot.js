@@ -11,6 +11,9 @@
   } catch (e) {}
   const system = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   document.documentElement.dataset.theme = saved === "light" || saved === "dark" ? saved : system;
+  // The browser's own bars follow the site's theme (the switch can differ from the system).
+  const bar = document.querySelector('meta[name="theme-color"]');
+  if (bar) bar.content = document.documentElement.dataset.theme === "dark" ? "#121a16" : "#2e6a4c";
 })();
 
 // Each page has its own single-hue landscape (see /backdrop.js). Tag the page now so the

@@ -26,6 +26,8 @@
     button.classList.toggle("is-dark", dark);
     button.querySelector(".theme-label").textContent = dark ? "Light mode" : "Dark mode";
     button.title = dark ? "Switch to light mode" : "Switch to dark mode";
+    const bar = document.querySelector('meta[name="theme-color"]');
+    if (bar) bar.content = dark ? "#121a16" : "#2e6a4c";
   }
 
   function toggle() {
