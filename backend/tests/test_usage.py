@@ -124,6 +124,12 @@ def test_no_callouts_for_a_steady_role():
     assert callouts(played(0.5, 0.6)) == []  # too few games
 
 
+def test_a_streak_needs_a_real_gain_and_a_real_role():
+    assert callouts(played(0.95, 0.96, 0.97, 0.98)) == []  # full time already
+    assert callouts(played(0.02, 0.03, 0.04, 0.05)) == []  # still a backup
+    assert callouts(played(0.40, 0.45, 0.50, 0.58)) == ["Snap share up 3 games in a row (40% → 58%)."]
+
+
 def test_missed_weeks_dont_break_a_streak():
     weeks = played(0.50, 0.55) + [UsageWeek(week=3, status="missed")] + [
         UsageWeek(week=4, status="played", snap_pct=0.60), UsageWeek(week=5, status="played", snap_pct=0.70)]
@@ -131,6 +137,82 @@ def test_missed_weeks_dont_break_a_streak():
 
 
 client = TestClient(app)
+
+
+def snap_row(pfr, week, pct, team="AAA", season=SEASON):
+    return {"pfr_id": pfr, "game_id": f"{season}_{week:02d}_x", "season": season, "week": week, "name": pfr,
+            "position": "WR", "team": team, "opponent": None, "offense_snaps": None, "offense_pct": pct,
+            "defense_snaps": None, "defense_pct": None, "st_snaps": None, "st_pct": None}
+
+
+def test_a_week_on_the_field_without_a_stat_line_is_played(path):
+    # A blocking week: snaps, but no targets or carries, so nflverse wrote no stat row.
+    conn = db.connect(path)
+    db.upsert(conn, "snap_counts", [snap_row("p-wr", 3, 0.64)])
+    conn.close()
+    week3 = UsageData(path, SEASON).usage(WR).weeks[2]
+    assert (week3.status, week3.snap_pct, week3.opponent) == ("played", 0.64, "DDD")
+    assert (week3.targets, week3.target_share, week3.carries, week3.points) == (0, 0.0, 0, 0.0)
+
+
+def test_playoff_snaps_dont_count(path):
+    conn = db.connect(path)
+    db.upsert(conn, "snap_counts", [snap_row("p-wr", 19, 0.99)])
+    conn.close()
+    assert [w.week for w in UsageData(path, SEASON).usage(WR).weeks][-1] == 5
+
+
+def test_the_callout_and_the_tag_read_the_same_snaps(tmp_path):
+    from app.services.tags import TagBuilder
+
+    path = tmp_path / "fantasy.db"
+    conn = db.connect(path)
+    db.upsert(conn, "players", [{"gsis_id": "g-wr", "espn_id": 11, "pfr_id": "p-wr", "name": "Wide Out",
+                                 "position": "WR", "rookie_season": 2024}])
+    db.upsert(conn, "games", [game(w, "AAA", f"T{w}") for w in range(1, 8)])
+    shares = [0.35, 0.40, 0.38, 0.42, 0.60, 0.66, 0.70]
+    # Stat lines only in some weeks: the rest are snaps-only, which both must still count.
+    db.upsert(conn, "player_week_stats", [week_stats("g-wr", "AAA", w, targets=3) for w in (1, 4, 6, 7)])
+    db.upsert(conn, "snap_counts", [snap_row("p-wr", w + 1, s) for w, s in enumerate(shares)])
+    tags = TagBuilder(conn, SEASON).build([WR])
+    conn.close()
+    has_tag = any(t.key == "snaps_rising" for t in tags.get("wr", []))
+    usage = UsageData(path, SEASON).usage(WR)
+    assert [w.snap_pct for w in usage.weeks] == shares
+    assert has_tag and any("Snaps rising" in c for c in usage.callouts)
+
+
+def test_a_traded_player_has_each_teams_totals_and_missed_weeks(tmp_path):
+    path = tmp_path / "fantasy.db"
+    conn = db.connect(path)
+    db.upsert(conn, "players", [{"gsis_id": "g-wr", "espn_id": 11, "pfr_id": "p-wr", "name": "Wide Out",
+                                 "position": "WR", "rookie_season": 2024}])
+    db.upsert(conn, "games", [game(1, "AAA", "XXX"), game(2, "AAA", "YYY"), game(2, "BBB", "ZZZ"),
+                              game(3, "BBB", "WWW")])
+    db.upsert(conn, "player_week_stats", [
+        week_stats("g-wr", "AAA", 1, targets=5), week_stats("g-aaa", "AAA", 1, targets=5),
+        week_stats("g-wr", "BBB", 3, targets=2), week_stats("g-bbb", "BBB", 3, targets=18),
+    ])
+    conn.close()
+    weeks = UsageData(path, SEASON).usage(WR.model_copy(update={"team": "BBB"})).weeks
+    assert [(w.week, w.status, w.opponent) for w in weeks] == [
+        (1, "played", "ZZZ"), (2, "missed", "YYY"), (3, "played", "ZZZ")]  # week 2: still on AAA
+    assert (weeks[0].target_share, weeks[2].target_share) == (0.5, 0.1)  # each game's own team
+
+
+def test_the_newest_player_wins_a_shared_espn_id(path):
+    conn = db.connect(path)
+    db.upsert(conn, "players", [{"gsis_id": "g-old", "espn_id": 11, "pfr_id": None, "name": "Old",
+                                 "position": "WR", "rookie_season": 2015}])
+    conn.close()
+    assert UsageData(path, SEASON).usage(WR).available  # g-wr (2024), not g-old
+
+
+def test_usage_data_survives_bad_scoring_in_the_cache_metadata():
+    from app.api.dependencies import get_usage_data as real
+
+    usage = real((None, {"season": 2026, "scoring": "nonsense"}))
+    assert isinstance(usage, UsageData)
 
 
 def test_usage_endpoint(path):

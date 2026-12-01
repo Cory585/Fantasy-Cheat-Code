@@ -28,5 +28,6 @@ class ComparedPlayer(BaseModel):
 class PlayerComparison(BaseModel):
     players: list[ComparedPlayer] = Field(description="In the order asked for")
     # Row -> the player ids with the best value in it (ties share it). Rows: ros_projection,
-    # ppg_season, ppg_recent, red_zone_touches, schedule (the easiest remaining schedule).
+    # ppg_season, ppg_recent, red_zone_touches, schedule (the easiest remaining schedule). The
+    # last two only among players at the same position (see services/compare.leaders).
     leaders: dict[str, list[str]] = Field(default_factory=dict)

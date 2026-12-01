@@ -89,6 +89,20 @@ def test_ties_share_a_row_and_an_all_way_tie_has_no_leader():
     assert "red_zone_touches" not in found  # nobody has one
 
 
+def test_schedule_and_red_zone_leaders_only_within_a_position():
+    wr = compared("wr", schedule_rank=5, schedule_teams=32, red_zone_touches=9)
+    rb = compared("rb", schedule_rank=8, schedule_teams=32, red_zone_touches=20)
+    rb.player = rb.player.model_copy(update={"position": Position.RB})
+    found = leaders([wr, rb])
+    assert "schedule" not in found and "red_zone_touches" not in found  # ranked on different lists
+    other_wr = compared("wr2", schedule_rank=9, schedule_teams=32, red_zone_touches=3)
+    assert leaders([wr, other_wr])["schedule"] == ["wr"]
+
+
+def test_one_value_isnt_a_best():
+    assert "ppg_season" not in leaders([compared("x", ppg_season=10.0), compared("y")])
+
+
 def test_four_players_is_the_limit():
     four = [("ids", pid) for pid in "abcd"]
     assert client.get("/players/compare", params=four).status_code == 200

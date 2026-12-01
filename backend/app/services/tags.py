@@ -116,6 +116,47 @@ def _pct(x: float) -> str:
     return f"{round(x * 100)}%"
 
 
+pct = _pct  # for other services that describe shares the way tags do (usage callouts)
+
+
+def fantasy_points(scoring: ScoringFormat, std: float | None, ppr: float | None) -> float:
+    """A stat line's points in a scoring format, from nflverse's standard and PPR totals."""
+    std, ppr = std or 0.0, ppr or 0.0
+    if scoring == ScoringFormat.PPR:
+        return ppr
+    if scoring == ScoringFormat.STANDARD:
+        return std
+    return (std + ppr) / 2
+
+
+# Linking our players to nflverse: by ESPN id, and when an ESPN id is on more than one
+# nflverse player, the one with the newest rookie season. The usage service follows the same rule.
+GSIS_BY_ESPN_SQL = "SELECT espn_id, gsis_id FROM players WHERE espn_id IS NOT NULL ORDER BY rookie_season"
+
+# nflverse's regular season ends in week 18; playoff games are weeks 19 and up.
+LAST_REGULAR_WEEK = 18
+
+
+def snap_share_rows(conn: sqlite3.Connection, season: int, gsis_id: str | None = None) -> list[tuple]:
+    """(gsis_id, week, team, share) for each regular-season game's snap share (not the
+    playoffs), oldest first, for everyone or one player: the series the Snaps rising tag and
+    the usage charts both read, so they always agree."""
+    one = " AND p.gsis_id = ?" if gsis_id else ""
+    rows = conn.execute(
+        f"""SELECT p.gsis_id, s.week, s.team, s.offense_pct
+            FROM snap_counts s JOIN players p ON p.pfr_id = s.pfr_id
+            WHERE s.season = ? AND s.game_id LIKE ? AND s.week <= ? AND s.offense_pct IS NOT NULL{one}
+            ORDER BY s.week""",  # noqa: S608 - only a constant clause is formatted in
+        (season, f"{season}_%", LAST_REGULAR_WEEK, *([gsis_id] if gsis_id else [])),
+    ).fetchall()
+    return [(gsis, week, team, snap_share(share)) for gsis, week, team, share in rows]
+
+
+def snap_share(value: float) -> float:
+    """snap_counts.offense_pct as a share: some rows store 72, others 0.72."""
+    return value if value <= 1 else value / 100
+
+
 def _per_game(x: float) -> str:
     return f"{x:.1f}"
 
@@ -164,8 +205,7 @@ class TagBuilder:
         self.scoring = scoring
 
     def build(self, players: list[Player]) -> dict[str, list[PlayerTag]]:
-        gsis_by_espn = dict(self.conn.execute(
-            "SELECT espn_id, gsis_id FROM players WHERE espn_id IS NOT NULL").fetchall())
+        gsis_by_espn = dict(self.conn.execute(GSIS_BY_ESPN_SQL).fetchall())  # newest rookie season wins
         lines = self._season_lines()
         rookies = self._rookies()
         trending = self._trending()
@@ -187,12 +227,7 @@ class TagBuilder:
     # ---------- Queries ----------
 
     def _points(self, std, ppr) -> float:
-        std, ppr = std or 0.0, ppr or 0.0
-        if self.scoring == ScoringFormat.PPR:
-            return ppr
-        if self.scoring == ScoringFormat.STANDARD:
-            return std
-        return (std + ppr) / 2
+        return fantasy_points(self.scoring, std, ppr)
 
     def _season_lines(self) -> dict[str, SeasonLine]:
         lines: dict[str, SeasonLine] = {}
@@ -264,15 +299,10 @@ class TagBuilder:
             lines[gsis].team_goal_line_carries = sum(team_gl[game] for game in played)
 
     def _add_snaps(self, lines: dict[str, SeasonLine]) -> None:
-        rows = self.conn.execute(
-            """SELECT p.gsis_id, s.offense_pct FROM snap_counts s JOIN players p ON p.pfr_id = s.pfr_id
-               WHERE s.season = ? AND s.game_id LIKE ? AND s.offense_pct IS NOT NULL ORDER BY s.week""",
-            (self.season, f"{self.season}_%"),
-        ).fetchall()
-        for gsis, pct in rows:
+        for gsis, _week, _team, share in snap_share_rows(self.conn, self.season):
             line = lines.get(gsis)
             if line is not None:
-                line.snaps.append(pct if pct <= 1 else pct / 100)
+                line.snaps.append(share)
 
     def _rookies(self) -> set[str]:
         return {gsis for (gsis,) in self.conn.execute(

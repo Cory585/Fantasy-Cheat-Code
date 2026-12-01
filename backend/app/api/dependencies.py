@@ -466,8 +466,7 @@ def get_usage_data(data: tuple[MatchupData, dict] = Depends(get_matchups)) -> Us
     """Players' usage by week, read from the collected database per request (for the synced
     season and scoring)."""
     meta = data[1]
-    return UsageData(settings.database_path, _season(meta),
-                     ScoringFormat(meta.get("scoring", settings.default_scoring)))
+    return UsageData(settings.database_path, _season(meta), _scoring(meta) or ScoringFormat(settings.default_scoring))
 
 
 def get_valuation(

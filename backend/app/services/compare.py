@@ -18,6 +18,9 @@ from app.services.valuation import ValuationService
 
 # Rows where the best value is the highest; "schedule" is best at the lowest rank (easiest).
 HIGHER_IS_BETTER = ("ros_projection", "ppg_season", "ppg_recent", "red_zone_touches")
+# Rows that only compare within a position: schedule ranks are ranked at each position, and a
+# quarterback's red-zone touches (carries only) aren't a receiver's.
+SAME_POSITION_ONLY = frozenset({"schedule", "red_zone_touches"})
 
 
 def compare(players: list[Player], valuation: ValuationService, usage: UsageData,
@@ -52,17 +55,21 @@ def _row(player: Player, valuation: ValuationService, usage: UsageData, outlook:
 
 
 def leaders(rows: list[ComparedPlayer]) -> dict[str, list[str]]:
-    """Each row's best player ids (ties share it). A row where nobody has a value, or everyone
-    ties, has no leader: there's nothing to point out."""
+    """Each row's best player ids (ties share it). A row needs at least two players with a
+    value, and has no leader when they all tie: there's nothing to point out. Schedule and
+    red-zone rows only have a leader when those players share a position."""
     out: dict[str, list[str]] = {}
+    position = {r.player.id: r.player.position for r in rows}
     values = {key: {r.player.id: getattr(r, key) for r in rows} for key in HIGHER_IS_BETTER}
     values["schedule"] = {r.player.id: -r.schedule_rank for r in rows if r.schedule_rank is not None}
     for key, by_id in values.items():
         known = {pid: v for pid, v in by_id.items() if v is not None}
-        if not known:
+        if len(known) < 2:
+            continue
+        if key in SAME_POSITION_ONLY and len({position[pid] for pid in known}) > 1:
             continue
         best = max(known.values())
         top = [pid for pid, v in known.items() if v == best]
-        if len(top) < len(rows):
+        if len(top) < len(known):
             out[key] = top
     return out

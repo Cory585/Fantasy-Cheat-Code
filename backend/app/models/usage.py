@@ -8,7 +8,8 @@ from pydantic import BaseModel, Field
 class UsageWeek(BaseModel):
     week: int
     status: Literal["played", "missed", "bye"] = Field(
-        description="played; missed (the team played without the player); or bye (the team didn't play)")
+        description="played (stats or snaps); missed (the team played, and the player has neither: "
+                    "out, inactive, or between teams); or bye (the team didn't play)")
     opponent: str | None = None
     snap_pct: float | None = Field(default=None, description="Share of the offense's snaps, 0 to 1")
     targets: int | None = None
