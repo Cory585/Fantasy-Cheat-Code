@@ -23,15 +23,19 @@ window.Flags = (() => {
   let notes = new Map(); // player id -> note
   let request = null;
   let loads = 0; // numbers each load, so only the newest one's answer is used
+  let saves = 0; // counts finished saves, so a load sent before one finished isn't used
   let reloadAfterSaves = false;
   const listeners = new Set();
   const buttons = new Map(); // player id -> Set of toggles on the page
   const noteViews = new Map(); // player id -> Set of note editors and lines on the page
+  const closers = new WeakMap(); // note editor -> closes its form
   let editors = 0; // numbers each note editor's input, for its label
   const saving = new Set(); // player ids with a save on its way
 
   // While a save is on its way the server's list may not have it yet, so a fresh load waits
-  // until every save has finished (see toggleFlag), rather than undoing the change on screen.
+  // until every save has finished (see oneAtATime), rather than undoing the change on screen.
+  // An answer to a load sent before a save finished may predate it too, so it's not used:
+  // another load goes out instead.
   function load({ fresh = false } = {}) {
     if (request && !fresh) return request;
     if (fresh && saving.size) {
@@ -39,13 +43,17 @@ window.Flags = (() => {
       return request || Promise.resolve(ids);
     }
     const mine = ++loads;
+    const savesBefore = saves;
     const pending = Store.flags.list().then((list) => {
-      if (mine === loads && !saving.size) {
+      if (mine !== loads) return ids;
+      if (saving.size) {
+        reloadAfterSaves = true;
+      } else if (saves !== savesBefore) {
+        return load({ fresh: true });
+      } else {
         ids = new Set(list.map((f) => f.player_id));
         notes = new Map(list.filter((f) => f.note).map((f) => [f.player_id, f.note]));
         syncAll();
-      } else if (saving.size) {
-        reloadAfterSaves = true;
       }
       return ids;
     });
@@ -137,7 +145,7 @@ window.Flags = (() => {
   // A note view shows the note (as text). An editor adds an Add/Edit note button that opens a
   // one-line form, and is hidden while the player isn't flagged; a line is hidden while there's
   // no note. Syncing leaves an open form's input alone, so typing isn't lost when another
-  // change arrives.
+  // change arrives, unless the player was unflagged: then the form closes with the editor.
   function syncNote(view, id) {
     const text = note(id);
     view.querySelector(".flag-note-text").textContent = text;
@@ -146,7 +154,9 @@ window.Flags = (() => {
       return;
     }
     view.hidden = !ids.has(id);
+    view.querySelector(".flag-note-shown").hidden = !text;
     view.querySelector(".flag-note-edit").textContent = text ? "Edit note" : "Add note";
+    if (view.hidden) closers.get(view)?.({ refocus: false });
   }
 
   function noteLine(player) {
@@ -161,7 +171,9 @@ window.Flags = (() => {
   function noteEditor(player) {
     const view = el("div", "flag-note");
     view.dataset.note = player.id;
-    const text = el("p", "flag-note-text");
+    const text = el("span", "flag-note-text");
+    const shown = el("p", "flag-note-shown");
+    shown.append(el("span", "visually-hidden", "Your note: "), text);
     const edit = el("button", "flag-note-edit");
     edit.type = "button";
 
@@ -182,22 +194,26 @@ window.Flags = (() => {
     const error = el("p", "form-error flag-note-error");
     error.setAttribute("role", "status");
     form.append(label, input, save, cancel, error);
-    view.append(text, edit, form);
+    view.append(shown, edit, form);
 
-    const close = () => {
+    // Closes the form (if open). Fires "flag-note-close" so a page that held off redrawing
+    // while it was open can catch up.
+    const close = ({ refocus = true } = {}) => {
+      if (form.hidden) return;
       form.hidden = true;
       edit.hidden = false;
       error.textContent = "";
-      edit.focus();
+      if (refocus) edit.focus();
       view.dispatchEvent(new CustomEvent("flag-note-close", { bubbles: true }));
     };
+    closers.set(view, close);
     edit.addEventListener("click", () => {
       input.value = note(player.id);
       form.hidden = false;
       edit.hidden = true;
       input.focus();
     });
-    cancel.addEventListener("click", close);
+    cancel.addEventListener("click", () => close());
     input.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
@@ -225,8 +241,7 @@ window.Flags = (() => {
       try {
         list = await Store.flags.setNote(player.id, text.trim());
       } catch (error) {
-        announce(`Couldn't save the note on ${player.name}. ${error.message}`);
-        return error;
+        return error; // the editor shows it (its own status line), so it isn't announced twice
       }
       const saved = list.find((f) => f.player_id === player.id);
       if (!ids.has(player.id)) ids = new Set([player.id, ...ids]);
@@ -249,6 +264,7 @@ window.Flags = (() => {
     try {
       return await work();
     } finally {
+      saves += 1;
       saving.delete(player.id);
       if (!saving.size && reloadAfterSaves) {
         reloadAfterSaves = false;

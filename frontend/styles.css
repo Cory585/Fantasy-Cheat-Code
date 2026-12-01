@@ -3301,7 +3301,8 @@ a.tag-pill:hover { border-color: var(--tag); }
 @media (max-width: 760px) {
   .finder-item > .flag-note { grid-column: 1 / -1; }
 }
-.flag-note-text { margin: 0; color: var(--ink); font-style: italic; overflow-wrap: anywhere; }
+.flag-note-shown { margin: 0; }
+.flag-note-text { color: var(--ink); font-style: italic; overflow-wrap: anywhere; }
 .flag-note-text:empty { display: none; }
 .flag-note.is-line { color: var(--muted); }
 .flag-note-edit {

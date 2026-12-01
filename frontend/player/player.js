@@ -90,7 +90,7 @@ function renderPhoto(url, name) {
 function renderFlag(player) {
   if (!window.Flags) return;
   els.sub.parentElement.querySelector(".profile-flag")?.remove();
-  const wrap = el("p", "profile-flag");
+  const wrap = el("div", "profile-flag"); // a div: the note editor inside holds a form
   wrap.append(window.Flags.button(player), window.Flags.noteEditor(player));
   els.sub.after(wrap);
   window.Flags.load().catch(() => {}); // shows as unflagged until (or unless) the flags load

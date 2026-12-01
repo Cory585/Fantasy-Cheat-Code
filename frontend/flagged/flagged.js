@@ -8,7 +8,7 @@
 // the URL (?tag=slot,deep_threat&pos=WR&match=any&sort=proj&q=bye).
 
 (() => {
-  const { el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus, createSearch, plural } = window.PlayerUI;
+  const { el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus, createSearch, plural, normalize } = window.PlayerUI;
   const Flags = window.Flags;
   const Store = window.LeagueStore;
   const Saved = window.SavedSearches;
@@ -92,11 +92,12 @@
     return state.selected.filter((k) => keys.has(k)).length;
   }
 
-  // The text filter: every word must be in the player's name, team, or note.
+  // The text filter: every word must be in the player's name, team, or note. Accents and
+  // punctuation are ignored, as in the finder's search ("nunez" finds Núñez).
   function matchesText(player) {
-    const words = state.query.toLowerCase().split(/\s+/).filter(Boolean);
+    const words = normalize(state.query).split(/\s+/).filter(Boolean);
     if (!words.length) return true;
-    const text = [player.name, player.team, Flags.note(player.id)].filter(Boolean).join(" ").toLowerCase();
+    const text = normalize([player.name, player.team, Flags.note(player.id)].filter(Boolean).join(" "));
     return words.every((word) => text.includes(word));
   }
 
@@ -286,26 +287,34 @@
     // Another tab changed a roster: update the "On your roster" notes.
     Store.onChange(async () => {
       await rosters();
-      if (state.loaded) render();
+      if (state.loaded) redraw();
     });
-    // An open note form keeps its row: redrawing would throw away what's being typed, so the
-    // list catches up when the form closes.
+    Flags.onChange(redraw);
+    // A redraw held back by an open note form happens when it closes. Focus stays on the row's
+    // note button, or goes to the list's heading if a filter on the note's old text took the
+    // row away.
     els.list.addEventListener("flag-note-close", () => {
       if (!state.redraw) return;
       state.redraw = false;
       const focused = document.activeElement?.closest("[data-note]")?.dataset.note;
       render();
-      if (focused) els.list.querySelector(`[data-note="${CSS.escape(focused)}"] .flag-note-edit`)?.focus();
+      if (!focused) return;
+      const edit = els.list.querySelector(`[data-note="${CSS.escape(focused)}"] .flag-note-edit`);
+      if (edit) edit.focus();
+      else $("results-heading").focus({ preventScroll: true });
     });
-    Flags.onChange(() => {
-      const hadFocus = els.list.contains(document.activeElement);
-      if (els.list.querySelector(".flag-note-form:not([hidden])")) {
-        state.redraw = true;
-        return;
-      }
-      render();
-      if (hadFocus && !els.list.contains(document.activeElement)) $("results-heading").focus({ preventScroll: true });
-    });
+  }
+
+  // Redraws the list, unless a note form is open: redrawing would throw away what's being
+  // typed, so the list catches up when the form closes (see "flag-note-close" above).
+  function redraw() {
+    if (els.list.querySelector(".flag-note:not([hidden]) > .flag-note-form:not([hidden])")) {
+      state.redraw = true;
+      return;
+    }
+    const hadFocus = els.list.contains(document.activeElement);
+    render();
+    if (hadFocus && !els.list.contains(document.activeElement)) $("results-heading").focus({ preventScroll: true });
   }
 
   async function rosters() {
