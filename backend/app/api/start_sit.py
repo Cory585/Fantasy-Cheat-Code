@@ -15,7 +15,6 @@ from app.models.start_sit import (
     LineupSlot,
     StartSitAnalysis,
 )
-from app.services.game_environment import week_environment
 from app.services.start_sit import StartSitAdvisor, StartSitError
 
 router = APIRouter(prefix="/start-sit", tags=["start-sit"])
@@ -60,7 +59,7 @@ def game_environment(
         checked = advisor.check_week(week)
     except StartSitError as error:
         raise ApiError(422, error.code, str(error)) from None
-    return week_environment(advisor.matchups, checked)
+    return advisor.matchups.week_environment(checked)
 
 
 @router.post("/lineup", response_model=LineupAnalysis)

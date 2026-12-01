@@ -15,7 +15,6 @@ from app.services.game_environment import (
     badges,
     environment,
     severity,
-    week_environment,
 )
 from app.services.matchups import Game, MatchupData, load_matchups
 
@@ -43,7 +42,8 @@ def test_rain_and_snow_start_at_the_chance_threshold():
     assert kinds(badges(forecast(chance=PRECIP_CHANCE - 1))) == []
     rain = badges(forecast(chance=70))
     assert kinds(rain) == ["rain"] and rain[0].label == "Rain 70%"
-    assert kinds(badges(forecast(chance=70, temp=SNOW_TEMP_F))) == ["snow"]
+    snow = badges(forecast(chance=70, temp=SNOW_TEMP_F))
+    assert kinds(snow) == ["snow"] and snow[0].label == "Snow 70%"
     assert kinds(badges(forecast(chance=70, temp=SNOW_TEMP_F + 1))) == ["rain"]
     assert kinds(badges(forecast(chance=70, temp=None))) == ["rain"]  # no temperature: not called snow
 
@@ -104,7 +104,7 @@ def week_data():
 
 
 def test_week_lists_games_once_by_total_and_worst_weather_first():
-    env = week_environment(week_data(), 11)
+    env = week_data().week_environment(11)
     assert [(g.away, g.home) for g in env.by_total] == [("BUF", "KC"), ("MIN", "DET"), ("GB", "CHI")]
     assert [g.home for g in env.weather] == ["CHI", "NYJ"]  # snow and wind, then wind
     chi = env.weather[0]
@@ -115,7 +115,7 @@ def test_week_lists_games_once_by_total_and_worst_weather_first():
 
 
 def test_a_week_without_games_is_empty():
-    env = week_environment(MatchupData(), 5)
+    env = MatchupData().week_environment(5)
     assert env.by_total == [] and env.weather == [] and env.forecast_at is None
 
 
@@ -126,30 +126,58 @@ def games_rows():
             "temp": None, "wind": None, "div_game": None, "espn_id": None, "away_score": None, "home_score": None}
     return [
         {**base, "game_id": "g1", "week": 11, "away_team": "BUF", "home_team": "KC", "roof": "outdoors",
-         "spread_line": 2.5, "total_line": 51.5},
+         "spread_line": 2.5, "total_line": 51.5, "espn_id": "e-kc"},
         {**base, "game_id": "g2", "week": 11, "away_team": "MIN", "home_team": "DET", "roof": "dome",
-         "spread_line": 6.5, "total_line": 49.0},
+         "spread_line": 6.5, "total_line": 49.0, "espn_id": "e-det"},
+        {**base, "game_id": "g0", "week": 1, "away_team": "KC", "home_team": "LAC", "roof": "outdoors",
+         "spread_line": 1.0, "total_line": 45.0, "espn_id": "e-week1", "away_score": 20, "home_score": 17},
     ]
 
 
-def weather_row(event, wind, fetched_at, chance=0.0):
-    return {"espn_event_id": event, "season": 2026, "week": 11, "away_team": "BUF", "home_team": "KC",
+def weather_row(event, wind, fetched_at, chance=0.0, week=11, away="BUF", home="KC"):
+    return {"espn_event_id": event, "season": 2026, "week": week, "away_team": away, "home_team": home,
             "kickoff": "2026-11-22T18:00Z", "venue": "Arrowhead", "city": "Kansas City", "indoor": 0,
             "temperature_f": 40.0, "wind_mph": wind, "precip_probability": chance, "precipitation_in": 0.0,
             "fetched_at": fetched_at}
 
 
-def test_forecasts_load_by_team_and_week_with_the_newest_winning(tmp_path):
+def test_forecasts_load_by_the_games_espn_id(tmp_path):
     conn = db.connect(tmp_path / "t.db")
     db.upsert(conn, "games", games_rows())
-    db.upsert(conn, "game_weather", [weather_row("e-old", 30.0, "2026-11-18T00:00:00+00:00"),
-                                     weather_row("e-new", 17.0, "2026-11-20T00:00:00+00:00")])
+    db.upsert(conn, "game_weather", [weather_row("e-kc", 17.0, "2026-11-20T00:00:00+00:00")])
     data = load_matchups(conn, 2026, ScoringFormat.PPR)
     assert data.forecast("KC", 11).wind_mph == 17.0 and data.forecast("BUF", 11).wind_mph == 17.0
     kc = data.environment("KC", 11)
     assert kc.total == 51.5 and kinds(kc.badges) == ["wind"] and kc.forecast_at == "2026-11-20T00:00:00+00:00"
     assert kinds(data.environment("DET", 11).badges) == ["dome"]  # from the schedule's roof
     assert data.environment("KC", 12) is None  # no game
+
+
+def test_a_playoff_or_preseason_forecast_doesnt_land_on_a_regular_season_week(tmp_path):
+    # ESPN numbers playoff and preseason weeks from 1 too: a KC playoff game is "week 1".
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert(conn, "games", games_rows())
+    db.upsert(conn, "game_weather", [weather_row("e-playoff", 30.0, "2027-01-12T00:00:00+00:00", chance=90,
+                                                 week=1, away="HOU", home="KC")])
+    data = load_matchups(conn, 2026, ScoringFormat.PPR)
+    assert data.forecast("KC", 1) is None and data.forecast("HOU", 1) is None
+
+
+def test_a_played_game_shows_no_forecast(tmp_path):
+    conn = db.connect(tmp_path / "t.db")
+    db.upsert(conn, "games", games_rows())
+    db.upsert(conn, "game_weather", [weather_row("e-week1", 30.0, "2026-09-07T00:00:00+00:00", chance=90,
+                                                 week=1, away="KC", home="LAC")])
+    data = load_matchups(conn, 2026, ScoringFormat.PPR)
+    env = data.environment("KC", 1)
+    assert env.badges == [] and env.forecast_at is None and env.total == 45.0
+    assert data.week_environment(1).weather == []
+
+
+def test_an_open_retractable_roof_is_outdoors_whatever_espn_says():
+    assert kinds(badges(forecast(wind=20, indoor=True), "open")) == ["wind"]
+    assert kinds(badges(forecast(wind=20, indoor=True), "outdoors")) == ["wind"]
+    assert kinds(badges(forecast(wind=20, indoor=True), None)) == ["dome"]  # no roof known: ESPN decides
 
 
 def test_a_database_without_weather_still_loads(tmp_path):

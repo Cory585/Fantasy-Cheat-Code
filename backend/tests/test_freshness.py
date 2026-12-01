@@ -39,7 +39,7 @@ def conn(tmp_path):
 
 def test_freshness_reads_runs_injury_weeks_and_forecasts(conn):
     fresh = load_freshness(conn, 2026)
-    assert fresh.collected["injuries"] == "2026-11-19T09:00:00+00:00"  # the newest run, any season
+    assert fresh.collected["injuries"] == "2026-11-19T09:00:00+00:00"  # this season's run
     assert fresh.injury_weeks == {"BUF": 10, "KC": 11}  # this season only
     assert fresh.weather_at == "2026-11-20T06:00:00+00:00"
 
@@ -49,7 +49,22 @@ def test_meta_lists_known_datasets_in_order_with_labels(conn):
     assert [d["dataset"] for d in data["datasets"]] == ["injuries", "games"]  # unknown ones left out
     assert data["datasets"][0]["label"] == "Injury report"
     assert data["injury_report"] == {"collected_at": "2026-11-19T09:00:00+00:00", "latest_week": 11,
-                                     "teams": {"BUF": 10, "KC": 11}, "stale": False}
+                                     "teams": {"BUF": 10, "KC": 11}, "behind": ["BUF"], "stale": False}
+
+
+def test_backfilling_an_older_season_doesnt_make_the_report_look_fresh(conn):
+    later = "2026-11-20T17:00:00+00:00"
+    conn.execute("INSERT OR REPLACE INTO collection_runs VALUES ('injuries', 2025, 1, ?)", (later,))
+    conn.execute("INSERT OR REPLACE INTO collection_runs VALUES ('combine', 2025, 1, ?)", (later,))
+    fresh = load_freshness(conn, 2026)
+    assert fresh.collected["injuries"] == "2026-11-19T09:00:00+00:00"  # still this season's
+    assert fresh.collected["combine"] == later  # not collected per season
+
+
+def test_teams_on_bye_arent_behind(conn):
+    playing = {11: {"KC", "DET"}}  # BUF is on bye in week 11
+    data = load_freshness(conn, 2026).as_meta(NOW, True, lambda week: playing.get(week))
+    assert data["injury_report"]["behind"] == []
 
 
 @pytest.mark.parametrize("days, in_season, stale", [
@@ -70,7 +85,7 @@ def test_missing_tables_give_empty_freshness(tmp_path):
     fresh = load_freshness(conn, 2026)
     assert fresh == Freshness(season=2026)
     assert fresh.as_meta(NOW, True) == {"datasets": [], "weather_at": None, "injury_report": {
-        "collected_at": None, "latest_week": None, "teams": {}, "stale": False}}
+        "collected_at": None, "latest_week": None, "teams": {}, "behind": [], "stale": False}}
 
 
 def test_bad_timestamps_dont_break_staleness():
@@ -84,12 +99,25 @@ def test_meta_includes_data_freshness(conn, monkeypatch):
     monkeypatch.setattr(meta_api, "now", lambda: NOW)
     fresh = load_freshness(conn, 2026)
     app.dependency_overrides[get_freshness] = lambda: fresh
-    upcoming = MatchupData(season=2026, schedule={"KC": {12: Game(12, "BUF", True, False)}})
+    upcoming = MatchupData(season=2026, schedule={
+        "KC": {11: Game(11, "BUF", True, True), 12: Game(12, "BUF", True, False)},
+        "BUF": {11: Game(11, "KC", False, True)}})
     app.dependency_overrides[get_matchups] = lambda: (upcoming, {"season": 2026, "weeks": [1, 18]})
     data = client.get("/meta").json()["data"]
     assert data["weather_at"] == "2026-11-20T06:00:00+00:00"
     assert data["injury_report"]["teams"] == {"BUF": 10, "KC": 11}
     assert data["injury_report"]["stale"] is False  # collected 33 hours before NOW
+    assert data["injury_report"]["behind"] == ["BUF"]  # BUF played week 11 and has no report for it
+
+
+@pytest.mark.parametrize("schedule, expected", [
+    ({}, False),  # no schedule
+    ({"KC": {1: Game(1, "BUF", True, False)}}, False),  # preseason: nothing played yet
+    ({"KC": {1: Game(1, "BUF", True, True), 2: Game(2, "LV", True, False)}}, True),
+    ({"KC": {1: Game(1, "BUF", True, True)}}, False),  # every game played
+])
+def test_in_season(schedule, expected):
+    assert meta_api._in_season(MatchupData(schedule=schedule)) is expected
 
 
 def test_meta_without_a_database_still_has_an_empty_data_part():

@@ -50,7 +50,7 @@ def meta(
         "source": source, "players": len(repo.list()), "outlooks": len(outlooks),
         "weeks": list(advisor.weeks), "current_week": current,
         "matchups": advisor.matchups.available, "stale": False,
-        "data": freshness.as_meta(now(), _in_season(advisor.matchups)),
+        "data": freshness.as_meta(now(), _in_season(advisor.matchups), lambda week: _playing(advisor.matchups, week)),
     }
     if source == "synced":
         cache = data[1]
@@ -70,8 +70,17 @@ def now() -> datetime:
 
 
 def _in_season(matchups: MatchupData) -> bool:
-    """Whether any game is still to be played (False without a collected schedule)."""
-    return any(not game.played for weeks in matchups.schedule.values() for game in weeks.values())
+    """Whether the season is under way: some games played and some still to play (False
+    before the first kickoff, after the last game, and without a collected schedule)."""
+    games = [game for weeks in matchups.schedule.values() for game in weeks.values()]
+    return any(g.played for g in games) and any(not g.played for g in games)
+
+
+def _playing(matchups: MatchupData, week: int) -> set[str] | None:
+    """Teams with a game in a week (None without a collected schedule)."""
+    if not matchups.available:
+        return None
+    return {team for team, weeks in matchups.schedule.items() if week in weeks}
 
 
 def _synced_week(cache: dict, advisor: StartSitAdvisor) -> int:

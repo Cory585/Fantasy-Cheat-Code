@@ -7,12 +7,9 @@ visible. Every threshold is here, and in the backend README.
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from app.models.game_environment import GameBadge, GameEnvironment, WeekEnvironment, WeekGame
-
-if TYPE_CHECKING:  # matchups.py imports this module, so only for type hints
-    from app.services.matchups import MatchupData
 
 # Winds of this many mph or more cut passing and kicking.
 WIND_MPH = 15
@@ -20,8 +17,10 @@ WIND_MPH = 15
 PRECIP_CHANCE = 50
 # At or below this temperature (°F), likely precipitation is called snow.
 SNOW_TEMP_F = 32
-# nflverse `games.roof` values that mean the game is played indoors.
+# nflverse `games.roof` values: indoors, and outdoors (a retractable roof left open counts as
+# outdoors, whatever ESPN's per-venue "indoor" flag says).
 INDOOR_ROOFS = frozenset({"dome", "closed"})
+OUTDOOR_ROOFS = frozenset({"open", "outdoors"})
 
 
 @dataclass(frozen=True)
@@ -38,7 +37,9 @@ class Forecast:
 def badges(forecast: Forecast | None, roof: str | None = None) -> list[GameBadge]:
     """What's worth flagging about a game's conditions. Indoors, only "Dome": the weather outside
     doesn't matter. Outdoors, only what passes a threshold; nothing without a forecast."""
-    if (forecast is not None and forecast.indoor) or (roof or "").lower() in INDOOR_ROOFS:
+    roof = (roof or "").lower()
+    indoors = roof in INDOOR_ROOFS or (roof not in OUTDOOR_ROOFS and forecast is not None and forecast.indoor)
+    if indoors:
         return [GameBadge(kind="dome", label="Dome", detail="Played indoors, so weather doesn't affect it.")]
     if forecast is None:
         return []
@@ -50,7 +51,7 @@ def badges(forecast: Forecast | None, roof: str | None = None) -> list[GameBadge
     if chance is not None and chance >= PRECIP_CHANCE:
         cold = forecast.temperature_f is not None and forecast.temperature_f <= SNOW_TEMP_F
         if cold:
-            out.append(GameBadge(kind="snow", label="Snow",
+            out.append(GameBadge(kind="snow", label=f"Snow {chance:.0f}%",
                                  detail=f"{chance:.0f}% chance of precipitation at {forecast.temperature_f:.0f}°F: "
                                         "snow slows passing and kicking."))
         else:
@@ -77,14 +78,21 @@ def is_bad_weather(env: GameEnvironment) -> bool:
     return any(b.kind != "dome" for b in env.badges)
 
 
-def week_environment(matchups: "MatchupData", week: int) -> WeekEnvironment:
-    """The week's games by Vegas total (highest first) and by weather (worst first)."""
-    games: list[tuple[WeekGame, float]] = []  # with how bad the weather is
-    for team, weeks in matchups.schedule.items():
-        game = weeks.get(week)
-        if game is None or not game.home:
-            continue  # each game once, from the home team's side
-        forecast = matchups.forecast(team, week)
+class ScheduledGame(Protocol):
+    """What week_games reads from a game (app.services.matchups.Game)."""
+
+    opponent: str
+    gameday: str | None
+    total: float | None
+    favored_by: float | None
+    roof: str | None
+
+
+def week_games(week: int, games: list[tuple[str, ScheduledGame, Forecast | None]]) -> WeekEnvironment:
+    """The week's games, each once as (home team, game, forecast), by Vegas total (highest
+    first) and by weather (worst first). MatchupData.week_environment gathers them."""
+    rows: list[tuple[WeekGame, float]] = []  # with how bad the weather is
+    for team, game, forecast in games:
         env = environment(forecast, game.roof, game.total)
         favorite = spread = None
         if game.favored_by:  # positive: the home team is favored
@@ -92,10 +100,10 @@ def week_environment(matchups: "MatchupData", week: int) -> WeekEnvironment:
             spread = abs(game.favored_by)
         row = WeekGame(away=game.opponent, home=team, gameday=game.gameday, total=game.total,
                        favorite=favorite, spread=spread, environment=env)
-        games.append((row, severity(env, forecast)))
-    by_total = sorted((g for g, _ in games if g.total is not None), key=lambda g: (-g.total, g.home))
-    weather = [g for g, bad in sorted(games, key=lambda pair: (-pair[1], pair[0].home)) if is_bad_weather(g.environment)]
-    stamps = [g.environment.forecast_at for g, _ in games if g.environment.forecast_at]
+        rows.append((row, severity(env, forecast)))
+    by_total = sorted((g for g, _ in rows if g.total is not None), key=lambda g: (-g.total, g.home))
+    weather = [g for g, _ in sorted(rows, key=lambda pair: (-pair[1], pair[0].home)) if is_bad_weather(g.environment)]
+    stamps = [g.environment.forecast_at for g, _ in rows if g.environment.forecast_at]
     return WeekEnvironment(week=week, by_total=by_total, weather=weather, forecast_at=max(stamps, default=None))
 
 

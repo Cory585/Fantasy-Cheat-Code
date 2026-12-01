@@ -15,7 +15,8 @@ from pathlib import Path
 from app.models.game_environment import GameEnvironment
 from app.models.player import Player, Position
 from app.models.trade import ScoringFormat
-from app.services.game_environment import Forecast, environment
+from app.models.game_environment import WeekEnvironment
+from app.services.game_environment import Forecast, environment, week_games
 from app.services.outlook import OutlookBuilder
 from app.services.special_teams import ModelEstimate, TeamModels, load_team_models
 
@@ -63,11 +64,18 @@ class MatchupData:
         return self.forecasts.get(team, {}).get(week)
 
     def environment(self, team: str, week: int) -> GameEnvironment | None:
-        """The team's game that week as badges and a Vegas total (None on a bye)."""
+        """The team's game that week as badges and a Vegas total (None on a bye). A game
+        already played shows no forecast: the weather is history by then."""
         game = self.game(team, week)
         if game is None:
             return None
-        return environment(self.forecast(team, week), game.roof, game.total)
+        return environment(None if game.played else self.forecast(team, week), game.roof, game.total)
+
+    def week_environment(self, week: int) -> WeekEnvironment:
+        """The week's games by Vegas total and by weather (see game_environment.week_games)."""
+        games = [(team, game, None if game.played else self.forecast(team, week))
+                 for team, weeks in self.schedule.items() if (game := weeks.get(week)) is not None and game.home]
+        return week_games(week, games)
 
     def has_schedule(self, team: str) -> bool:
         return team in self.schedule
@@ -147,12 +155,16 @@ def _schedule(conn: sqlite3.Connection, season: int) -> dict[str, dict[int, Game
 
 
 def _forecasts(conn: sqlite3.Connection, season: int) -> dict[str, dict[int, Forecast]]:
-    """Each team's latest forecast by week. Empty when weather was never collected."""
+    """Each team's forecast by week, for this season's regular-season games. Matched to the
+    schedule by ESPN's game id (`games.espn_id`), not by week number: ESPN numbers preseason
+    and playoff weeks from 1 too. Empty when weather was never collected."""
     forecasts: dict[str, dict[int, Forecast]] = defaultdict(dict)
     try:
         rows = conn.execute(
-            """SELECT week, away_team, home_team, indoor, temperature_f, wind_mph, precip_probability, fetched_at
-               FROM game_weather WHERE season = ? AND week IS NOT NULL ORDER BY fetched_at""",
+            """SELECT g.week, g.away_team, g.home_team, w.indoor, w.temperature_f, w.wind_mph,
+                      w.precip_probability, w.fetched_at
+               FROM game_weather w JOIN games g ON g.espn_id = w.espn_event_id
+               WHERE g.season = ? AND g.game_type = 'REG'""",
             (season,),
         ).fetchall()
     except sqlite3.OperationalError:  # a database collected before weather existed
@@ -161,7 +173,7 @@ def _forecasts(conn: sqlite3.Connection, season: int) -> dict[str, dict[int, For
         forecast = Forecast(bool(indoor), temp, wind, chance, fetched_at)
         for team in (away, home):
             if team:
-                forecasts[team][week] = forecast  # rows are oldest first, so the newest wins
+                forecasts[team][week] = forecast
     return dict(forecasts)
 
 

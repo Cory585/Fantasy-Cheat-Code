@@ -1,8 +1,12 @@
 """How fresh each piece of collected data is, for /meta and every page's Data list.
 
-- When each dataset was last collected: `collection_runs` (written by app.data.collect).
+- When each dataset was last collected: `collection_runs` (written by app.data.collect), for
+  this season's run of datasets collected per season (a backfill of an older season doesn't
+  count), and the newest run of the ones that aren't.
 - Each team's latest injury report week: `injuries`. nflverse doesn't publish when a team
-  filed, so this is the week of the report, plus when the reports were collected.
+  filed, so this is the week of the report, plus when the reports were collected. Staleness
+  (`stale`) is about the collection; `behind` names the teams playing in the latest week whose
+  report for it isn't in yet (teams on bye don't file).
 - When the newest game-time forecast was made: `game_weather.fetched_at`.
 
 Projections and the player pool come from the sync cache, whose time /meta already reports.
@@ -10,8 +14,11 @@ Projections and the player pool come from the sync cache, whose time /meta alrea
 
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+
+from app.data.collect import SEASONLESS_DATASETS
 
 log = logging.getLogger(__name__)
 
@@ -46,18 +53,27 @@ class Freshness:
         collected = _parse(self.collected.get("injuries"))
         return (now - collected).total_seconds() / 86400 if collected else None
 
-    def as_meta(self, now: datetime, in_season: bool) -> dict:
-        """The `data` part of /meta."""
+    def as_meta(self, now: datetime, in_season: bool,
+                playing: Callable[[int], set[str] | None] = lambda week: None) -> dict:
+        """The `data` part of /meta. `playing(week)` gives the teams with a game that week
+        (None without a schedule, when every team counts)."""
         age = self.injuries_age_days(now)
         datasets = [{"dataset": key, "label": label, "collected_at": self.collected[key]}
                     for key, label in DATASET_LABELS.items() if key in self.collected]
+        latest = max(self.injury_weeks.values(), default=None)
+        behind = []
+        if latest is not None:
+            teams = playing(latest)
+            behind = sorted(team for team, week in self.injury_weeks.items()
+                            if week < latest and (teams is None or team in teams))
         return {
             "datasets": datasets,
             "weather_at": self.weather_at,
             "injury_report": {
                 "collected_at": self.collected.get("injuries"),
-                "latest_week": max(self.injury_weeks.values(), default=None),
+                "latest_week": latest,
                 "teams": dict(sorted(self.injury_weeks.items())),
+                "behind": behind,
                 "stale": bool(in_season and age is not None and age > INJURY_STALE_DAYS),
             },
         }
@@ -78,11 +94,13 @@ def load_freshness(conn: sqlite3.Connection, season: int | None) -> Freshness:
     table is missing, as in a database collected before it existed."""
     collected: dict[str, str] = {}
     try:
-        # Datasets collected per season (stats) use this season's run; ones that aren't
-        # (combine, teams) record whichever season they ran for, so take the newest run.
-        for dataset, ran_at in conn.execute(
-                "SELECT dataset, MAX(ran_at) FROM collection_runs GROUP BY dataset"):
-            collected[dataset] = ran_at
+        # Datasets collected per season (stats, injuries) use this season's run, so backfilling
+        # an older season doesn't make them look fresh; ones that aren't (SEASONLESS_DATASETS:
+        # combine, teams...) record whichever season they ran for, so take the newest run.
+        for dataset, season_run, ran_at in conn.execute(
+                "SELECT dataset, season, ran_at FROM collection_runs ORDER BY ran_at"):
+            if dataset in SEASONLESS_DATASETS or season_run == season:
+                collected[dataset] = ran_at  # oldest first, so the newest wins
     except sqlite3.OperationalError as error:
         log.info("No collection runs recorded: %s", error)
     injury_weeks: dict[str, int] = {}
