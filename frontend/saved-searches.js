@@ -34,12 +34,16 @@ window.SavedSearches = (() => {
     return query ? `/finder/?${query}` : "/finder/";
   }
 
-  // Ids of the players matching `filters`, best projection first, at most MAX_PLAYERS.
+  // Ids of every player matching `filters`, best projection first.
   function matchingIds(filters, players, playerTags) {
     return [...players.values()].filter((p) => matches(filters, p, playerTags))
       .sort((a, b) => b.ros_projection - a.ros_projection)
-      .slice(0, MAX_PLAYERS).map((p) => p.id);
+      .map((p) => p.id);
   }
+
+  // What's saved with a search: the best MAX_PLAYERS of its matches (the server's cap). A
+  // search that hit the cap can't tell who's new, so it doesn't say (see item()).
+  const snapshot = (ids) => ids.slice(0, MAX_PLAYERS);
 
   const sameFilters = (a, b) => a.match === b.match && (a.position || null) === (b.position || null)
     && a.query === b.query && a.tags.length === b.tags.length && a.tags.every((t, i) => t === b.tags[i]);
@@ -54,18 +58,32 @@ window.SavedSearches = (() => {
   function panel({ container, players, playerTags, tagLabels, current = null, editable = false }) {
     let searches = [];
     let max = 20;
+    let loaded = false;
     let failed = null;
     let saving = false; // the save form is open
     let renaming = null; // id of the search being renamed
+    let stale = false; // another tab changed searches while a form was open: reload when it closes
     let form; // the save controls (editable panels only)
     let nameInput;
     let saveButton;
 
     const status = el("p", "section-note saved-searches-status");
     status.setAttribute("role", "status");
+    const limit = el("p", "section-note saved-searches-limit");
+    limit.hidden = true;
     const list = el("ul", "saved-searches-list");
     container.replaceChildren(list, status);
-    if (editable) container.prepend(saveControls());
+    if (editable) container.prepend(saveControls(), limit);
+    // Focus can land on the section's heading (after deleting the last search, say).
+    const heading = container.closest("section")?.querySelector("h2");
+    if (heading) heading.tabIndex = -1;
+
+    // A form closed: catch up on what other tabs changed meanwhile.
+    function catchUp() {
+      if (!stale) return;
+      stale = false;
+      load();
+    }
 
     function defaultName(filters) {
       const labels = tagLabels();
@@ -97,15 +115,18 @@ window.SavedSearches = (() => {
       form.append(label, nameInput, submit, cancel);
       wrap.append(saveButton, form);
 
+      let suggested = ""; // the name filled in when the form opened
       const close = () => {
         saving = false;
         form.hidden = true;
         saveButton.hidden = false;
         saveButton.focus();
+        catchUp();
       };
       saveButton.addEventListener("click", () => {
         saving = true;
-        nameInput.value = defaultName(current());
+        suggested = defaultName(current());
+        nameInput.value = suggested;
         form.hidden = false;
         saveButton.hidden = true;
         nameInput.select();
@@ -121,10 +142,12 @@ window.SavedSearches = (() => {
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const filters = current();
+        // The filters may have changed since the form opened: an untouched name follows them.
+        const name = nameInput.value === suggested ? defaultName(filters) : nameInput.value;
         submit.disabled = true;
         try {
           const search = await Store.searches.create({
-            name: nameInput.value, filters, players: matchingIds(filters, players(), playerTags()) });
+            name, filters, players: snapshot(matchingIds(filters, players(), playerTags())) });
           searches = [...searches, search];
           status.textContent = `Saved “${search.name}”.`;
           close();
@@ -148,7 +171,8 @@ window.SavedSearches = (() => {
       const filters = { ...search.filters, tags: search.filters.tags.filter((k) => known.has(k)) };
       const now = matchingIds(filters, players(), playerTags());
       const before = new Set(search.players);
-      const fresh = now.filter((id) => !before.has(id)).length;
+      const complete = search.players.length < MAX_PLAYERS; // else some old matches weren't kept
+      const fresh = complete ? now.filter((id) => !before.has(id)).length : 0;
       const isCurrent = current && sameFilters(filters, current());
 
       if (renaming === search.id) {
@@ -165,8 +189,12 @@ window.SavedSearches = (() => {
 
       if (editable && renaming !== search.id) {
         const actions = el("span", "saved-search-actions");
-        if (fresh) actions.append(action("Mark seen", `Mark ${search.name}'s new players as seen`,
-          () => update(search, { filters: search.filters, players: now }, `Marked “${search.name}” as seen.`)));
+        if (fresh) actions.append(action("Mark seen", `Mark ${search.name}'s new players as seen`, async () => {
+          // The button goes away once nothing is new, so focus moves to the search's name.
+          if (await update(search, { filters: search.filters, players: snapshot(now) }, `Marked “${search.name}” as seen.`)) {
+            focusRow(search.id);
+          }
+        }));
         actions.append(
           action("Rename", `Rename ${search.name}`, () => {
             renaming = search.id;
@@ -203,7 +231,8 @@ window.SavedSearches = (() => {
       const close = () => {
         renaming = null;
         draw();
-        list.querySelector(`[data-search="${CSS.escape(search.id)}"] .saved-search-name`)?.focus();
+        focusRow(search.id);
+        catchUp();
       };
       cancel.addEventListener("click", close);
       input.addEventListener("keydown", (event) => {
@@ -231,8 +260,19 @@ window.SavedSearches = (() => {
         return true;
       } catch (error) {
         status.textContent = `Couldn't change “${search.name}”. ${error.message}`;
+        if (error.status === 404) {
+          // Deleted somewhere else: drop it here too.
+          renaming = null;
+          load();
+        }
         return false;
       }
+    }
+
+    function focusRow(id) {
+      const link = list.querySelector(`[data-search="${CSS.escape(id)}"] .saved-search-name`);
+      if (link) link.focus();
+      else heading?.focus({ preventScroll: true });
     }
 
     async function remove(search) {
@@ -242,15 +282,22 @@ window.SavedSearches = (() => {
         status.textContent = `Couldn't delete “${search.name}”. ${error.message}`;
         return;
       }
+      const at = searches.findIndex((s) => s.id === search.id);
       searches = searches.filter((s) => s.id !== search.id);
       status.textContent = `Deleted “${search.name}”.`;
       draw();
-      (saveButton && !saveButton.hidden ? saveButton : container.closest("section")?.querySelector("h2"))?.focus();
+      // Focus moves to the next search (or the one before, after the last).
+      const next = searches[Math.min(at, searches.length - 1)];
+      if (next) focusRow(next.id);
+      else if (saveButton && !saveButton.hidden && !saveButton.disabled) saveButton.focus();
+      else heading?.focus({ preventScroll: true });
     }
 
     function draw() {
       if (renaming && !searches.some((s) => s.id === renaming)) renaming = null;
-      if (failed) {
+      if (!loaded) {
+        list.replaceChildren(el("li", "result-empty", "Loading saved searches…"));
+      } else if (failed) {
         list.replaceChildren(el("li", "roster-empty", `Saved searches couldn't be loaded. ${failed.message}`));
       } else if (!searches.length) {
         list.replaceChildren(el("li", "roster-empty", editable
@@ -265,25 +312,36 @@ window.SavedSearches = (() => {
         list.replaceChildren(...searches.map(item));
       }
       if (saveButton) {
-        const full = searches.length >= max;
-        saveButton.disabled = full || !!failed;
-        saveButton.title = full ? `You can save up to ${max} searches. Delete one to save another.` : "";
+        const full = loaded && searches.length >= max;
+        saveButton.disabled = !loaded || full || !!failed;
+        // Written out, not only in the disabled button's title: it can't be focused to read it.
+        limit.hidden = !full;
+        limit.textContent = full ? `You've saved ${max} searches, the most a profile can hold. Delete one to save another.` : "";
       }
     }
 
+    let loads = 0; // only the newest load's answer is used
     async function load() {
+      const mine = ++loads;
+      let answer = null;
+      let error = null;
       try {
-        ({ searches, max_searches: max } = await Store.searches.list());
-        failed = null;
-      } catch (error) {
-        failed = error;
+        answer = await Store.searches.list();
+      } catch (caught) {
+        error = caught;
       }
+      if (mine !== loads) return;
+      loaded = true;
+      failed = error;
+      if (answer) ({ searches, max_searches: max } = answer);
       draw();
     }
 
-    // Another tab saved, renamed, or deleted one (or switched profiles).
+    // Another tab saved, renamed, or deleted one (or switched profiles). An open form is left
+    // alone, and the list catches up when it closes.
     Store.onChange(() => {
-      if (!saving && !renaming) load();
+      if (saving || renaming) stale = true;
+      else load();
     });
     load();
     return { render: draw };

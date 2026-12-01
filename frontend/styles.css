@@ -3288,7 +3288,8 @@ a.tag-pill:hover { border-color: var(--tag); }
   text-underline-offset: 2px;
   cursor: pointer;
 }
-.saved-searches-status:empty { display: none; }
+.saved-searches-status:empty, .saved-searches-limit[hidden] { display: none; }
+.saved-searches-limit { margin: 0; }
 
 /* A player page's flag sits under the name, with the note beside it. */
 .profile-flag { margin-top: 0.75rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }

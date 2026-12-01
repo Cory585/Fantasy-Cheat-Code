@@ -72,7 +72,7 @@
 
   // The page's choices as a saved search's filters.
   const filters = () => ({ tags: state.selected, match: state.match, position: state.pos || null,
-    query: state.q.replace(/\s+/g, " ") }); // spaces collapsed, as the server saves it
+    query: state.q.trim().replace(/\s+/g, " ") }); // trimmed, spaces collapsed, as the server saves it
 
   const matches = (player) => Saved.matches(filters(), player, state.playerTags);
 
