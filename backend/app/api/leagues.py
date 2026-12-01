@@ -1,8 +1,6 @@
 """The leagues on a profile: up to MAX_LEAGUES, each with its own lineup spots and roster.
 
-Every request names the profile with an `X-Profile-Key` header (a random key the browser
-makes and keeps; see app/data/league_store.py). Being a custom header, it can't be sent by
-another site's form or image tag, and it stays out of URLs and access logs.
+Every request names the profile with an `X-Profile-Key` header (see app/api/profile_key.py).
 
 Making and removing leagues is rate limited per client (see app/main.py).
 
@@ -13,54 +11,20 @@ current league, so two tabs or devices can't silently overwrite each other. With
 If-Match, a save replaces whatever is there, as before.
 """
 
-import logging
 import re
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Path, Response
 from fastapi.responses import JSONResponse
 
-from app.api.dependencies import get_league_store
 from app.api.errors import ApiError
-from app.data.league_store import (
-    LeagueConflict,
-    LeagueLimitReached,
-    LeagueStore,
-    LeagueStoreError,
-    StoreFull,
-    owner_for,
-)
-from app.models.league import (
-    LEAGUE_ID_PATTERN,
-    MAX_LEAGUES,
-    PROFILE_KEY_PATTERN,
-    League,
-    LeagueInput,
-    LeagueList,
-)
-
-log = logging.getLogger(__name__)
+from app.api.profile_key import Owner, Store, store_unavailable
+from app.data.league_store import LeagueConflict, LeagueLimitReached, LeagueStoreError, StoreFull
+from app.models.league import LEAGUE_ID_PATTERN, MAX_LEAGUES, League, LeagueInput, LeagueList
 
 router = APIRouter(prefix="/leagues", tags=["leagues"])
 
 LeagueId = Annotated[str, Path(pattern=LEAGUE_ID_PATTERN)]
-
-
-def profile_owner(
-    x_profile_key: Annotated[str | None, Header(description="The browser's profile key")] = None,
-) -> str:
-    if not x_profile_key or not re.fullmatch(PROFILE_KEY_PATTERN, x_profile_key):
-        raise ApiError(401, "profile_key_required", "Send this browser's profile key in the X-Profile-Key header.")
-    return owner_for(x_profile_key)
-
-
-Owner = Annotated[str, Depends(profile_owner)]
-Store = Annotated[LeagueStore, Depends(get_league_store)]
-
-
-def _unavailable(error: LeagueStoreError) -> ApiError:
-    log.error("League store failed: %s", error)
-    return ApiError(503, "leagues_unavailable", "Leagues can't be loaded or saved right now. Try again in a moment.")
 
 
 def _not_found() -> ApiError:
@@ -90,7 +54,7 @@ def list_leagues(owner: Owner, store: Store) -> LeagueList:
     try:
         return LeagueList(leagues=store.list(owner))
     except LeagueStoreError as error:
-        raise _unavailable(error) from error
+        raise store_unavailable(error) from error
 
 
 @router.post("", response_model=League, status_code=201)
@@ -104,7 +68,7 @@ def create_league(body: LeagueInput, owner: Owner, store: Store, response: Respo
     except StoreFull as error:
         raise ApiError(503, "leagues_full", "The server can't hold any more leagues right now.") from error
     except LeagueStoreError as error:
-        raise _unavailable(error) from error
+        raise store_unavailable(error) from error
 
 
 @router.get("/{league_id}", response_model=League)
@@ -112,7 +76,7 @@ def get_league(league_id: LeagueId, owner: Owner, store: Store, response: Respon
     try:
         league = store.get(owner, league_id)
     except LeagueStoreError as error:
-        raise _unavailable(error) from error
+        raise store_unavailable(error) from error
     if league is None:
         raise _not_found()
     return _tag(league, response)
@@ -134,7 +98,7 @@ def save_league(league_id: LeagueId, body: LeagueInput, owner: Owner, store: Sto
             status_code=409, headers={"ETag": f'"{current.version}"'},
         )
     except LeagueStoreError as error:
-        raise _unavailable(error) from error
+        raise store_unavailable(error) from error
     if league is None:
         raise _not_found()
     return _tag(league, response)
@@ -145,7 +109,7 @@ def delete_league(league_id: LeagueId, owner: Owner, store: Store) -> Response:
     try:
         removed = store.delete(owner, league_id)
     except LeagueStoreError as error:
-        raise _unavailable(error) from error
+        raise store_unavailable(error) from error
     if not removed:
         raise _not_found()
     return Response(status_code=204)
