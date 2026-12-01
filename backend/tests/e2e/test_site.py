@@ -160,8 +160,8 @@ def test_every_nav_tab_is_visible_without_scrolling(page, width):
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/finder/")
     links = page.locator(".nav-links a")
-    expect(links).to_have_count(10)
-    boxes = [links.nth(i).bounding_box() for i in range(10)]
+    expect(links).to_have_count(11)
+    boxes = [links.nth(i).bounding_box() for i in range(11)]
     assert all(b["x"] >= 0 and b["x"] + b["width"] <= width for b in boxes), boxes
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 
