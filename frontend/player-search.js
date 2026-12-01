@@ -224,25 +224,31 @@ window.PlayerUI = (() => {
     if (sources) note.after(sources);
   }
 
-  // Each source with when it was last updated, oldest-first news first: projections (the sync),
-  // the injury report (with each team's latest week), forecasts, and every collected dataset.
-  // A disclosure, so it costs one line until opened. Null with nothing to list (sample data).
+  // Each source with when it was last updated: projections (the sync), the injury report (and
+  // its latest week), forecasts, then every other collected dataset. A disclosure, so it costs
+  // one line until opened. Anything out of date says so in words, not only in color. Null with
+  // nothing to list (sample data).
   function dataSources(meta) {
     if (!meta || meta.source !== "synced") return null;
     const data = meta.data || {};
     const rows = [];
-    const add = (label, text, warn = false) => rows.push({ label, text, warn });
-    if (meta.synced_at) add("Projections and players", `synced ${formatWhen(meta.synced_at)}`, meta.stale);
+    // A row only when its time can be read.
+    const add = (label, verb, iso, extra = "", warn = false) => {
+      const when = formatWhen(iso);
+      if (when) rows.push({ label, text: `${verb} ${when}${extra}`, warn });
+    };
+    const synced = Number.isInteger(meta.synced_week) ? ` (week ${meta.synced_week}, may be out of date)` : " (may be out of date)";
+    add("Projections and players", "synced", meta.synced_at, meta.stale ? synced : "", meta.stale);
     const report = data.injury_report;
-    if (report && report.collected_at) {
+    if (report) {
       const week = report.latest_week != null ? `, through week ${report.latest_week}` : "";
-      add("Injury report", `collected ${formatWhen(report.collected_at)}${week}`
-        + (report.stale ? " (more than 2 days ago)" : ""), report.stale);
+      add("Injury report", "collected", report.collected_at,
+        `${week}${report.stale ? " (more than 2 days ago)" : ""}`, report.stale);
     }
-    if (data.weather_at) add("Weather forecasts", `made ${formatWhen(data.weather_at)}`);
+    add("Weather forecasts", "made", data.weather_at);
     for (const set of data.datasets || []) {
       if (set.dataset === "injuries" || set.dataset === "weather") continue; // listed above
-      add(set.label, `collected ${formatWhen(set.collected_at)}`);
+      add(set.label, "collected", set.collected_at);
     }
     if (!rows.length) return null;
     const details = el("details", "data-sources");
@@ -260,16 +266,19 @@ window.PlayerUI = (() => {
 
   // ---------- Dates ----------
 
-  // "Fri 3:10 pm" for a time in the last week or the next, "Nov 12" for one further off, in
-  // the viewer's time zone. "" for a missing or unreadable time.
+  // When something happened, in the viewer's time zone: "today 3:10 pm", "yesterday 9:05 am",
+  // "Wed 3:10 pm" within the past week, else "Nov 12" (and for future times). "" for a missing
+  // or unreadable time, so callers can leave the line out.
   function formatWhen(iso, now = new Date()) {
     const when = iso ? new Date(iso) : null;
     if (!when || Number.isNaN(when.getTime())) return "";
-    const days = Math.abs(now - when) / 86400000;
-    if (days > 6) return when.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-    const day = when.toLocaleDateString(undefined, { weekday: "short" });
+    const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const daysAgo = Math.round((midnight(now) - midnight(when)) / 86400000);
     const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).toLowerCase();
-    return `${day} ${time}`;
+    if (daysAgo === 0) return `today ${time}`;
+    if (daysAgo === 1) return `yesterday ${time}`;
+    if (daysAgo > 1 && daysAgo < 7) return `${when.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+    return when.toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
 
   // ---------- Games ----------

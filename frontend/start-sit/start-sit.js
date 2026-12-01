@@ -767,6 +767,10 @@
     if (week == null || week === environmentFor) return;
     environmentFor = week;
     const id = ++environmentId;
+    // The last week's games stay up until the new ones arrive, marked busy so they aren't
+    // mistaken for this week's.
+    els.environment.setAttribute("aria-busy", "true");
+    els.environment.classList.add("is-loading");
     let env;
     try {
       env = await getJson(`/start-sit/environment?week=${week}`, "Couldn't load the week's games");
@@ -774,10 +778,14 @@
       if (id === environmentId) {
         environmentFor = null; // try again next change
         els.environment.hidden = true;
+        els.environment.setAttribute("aria-busy", "false");
+        els.environment.classList.remove("is-loading");
       }
       return;
     }
     if (id !== environmentId) return;
+    els.environment.setAttribute("aria-busy", "false");
+    els.environment.classList.remove("is-loading");
     renderEnvironment(env);
   }
 

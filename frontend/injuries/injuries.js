@@ -204,16 +204,17 @@
   // when the collection is more than 2 days old during the season (from /meta).
   function renderFreshness() {
     const report = state.meta?.data?.injury_report;
-    if (!report || !report.collected_at) {
+    const when = report ? formatWhen(report.collected_at) : "";
+    if (!when) {
       els.freshness.replaceChildren();
       els.freshness.classList.remove("is-error");
       return;
     }
-    const parts = [`Reports collected ${formatWhen(report.collected_at)}.`];
-    const latest = report.latest_week;
-    const behind = Object.entries(report.teams).filter(([, week]) => week < latest).map(([team]) => team);
-    if (latest != null && behind.length) {
-      parts.push(`${behind.join(", ")} ${behind.length === 1 ? "hasn't" : "haven't"} filed a week ${latest} report yet.`);
+    const parts = [`Reports collected ${when}.`];
+    // From the server, which leaves out teams on bye that week (they don't file).
+    const behind = report.behind || [];
+    if (report.latest_week != null && behind.length) {
+      parts.push(`${behind.join(", ")} ${behind.length === 1 ? "hasn't" : "haven't"} filed a week ${report.latest_week} report yet.`);
     }
     if (report.stale) {
       parts.unshift("The injury report hasn't been collected in more than 2 days, so newer reports may be missing.");

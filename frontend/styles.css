@@ -3282,11 +3282,15 @@ a.tag-pill:hover { border-color: var(--tag); }
 .game-badge-icon { width: 0.875rem; height: 0.875rem; fill: none; stroke: currentColor; stroke-width: 1.5;
   stroke-linecap: round; stroke-linejoin: round; }
 .badge-wind { --badge: var(--side-b); }
-.badge-snow { --badge: var(--good); }
+.badge-snow { --badge: var(--lean); }
 .badge-rain { --badge: var(--side-a); }
 .badge-dome { --badge: var(--muted); }
 
-.ss-environment { margin-top: 1.25rem; }
+.ss-environment { margin-top: 1.25rem; transition: opacity 0.15s; }
+.ss-environment.is-loading { opacity: 0.5; }
+@media (prefers-reduced-motion: reduce) {
+  .ss-environment { transition: none; }
+}
 .ss-env-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem 1.5rem; }
 .ss-env-list h3 { margin: 0 0 0.5rem; font-size: 1rem; }
 .ss-env-games { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }

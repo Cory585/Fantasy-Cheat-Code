@@ -13,9 +13,9 @@ from app.services.injury_report import InjuryReports
 pytestmark = pytest.mark.e2e
 
 
-def fake_meta(page, stale_injuries=False, synced=True, **data):
+def fake_meta(page, stale_injuries=False, synced=True, stale_sync=False, **data):
     meta = {"source": "synced" if synced else "sample", "players": 30, "outlooks": 0, "weeks": [1, 18],
-            "current_week": 11, "matchups": True, "stale": False}
+            "current_week": 11, "matchups": True, "stale": stale_sync}
     if synced:
         meta.update(season=2026, scoring="ppr", synced_at="2026-11-20T12:00:00Z", synced_week=11)
     meta["data"] = {
@@ -23,7 +23,8 @@ def fake_meta(page, stale_injuries=False, synced=True, **data):
                      {"dataset": "snap_counts", "label": "Snap counts", "collected_at": "2026-11-19T09:00:00Z"}],
         "weather_at": "2026-11-20T06:00:00Z",
         "injury_report": {"collected_at": "2026-11-20T09:00:00Z", "latest_week": 11,
-                          "teams": {"BUF": 10, "DET": 11, "KC": 11, "NYJ": 10}, "stale": stale_injuries},
+                          "teams": {"BUF": 10, "DET": 11, "KC": 11, "NYJ": 10, "SF": 10},
+                          "behind": ["BUF", "NYJ"], "stale": stale_injuries},  # SF is on bye
         **data,
     }
     page.route("**/meta", lambda route: route.fulfill(status=200, content_type="application/json",
@@ -92,3 +93,31 @@ def test_nothing_breaks_without_collected_data(page):
     expect(page.locator("#injury-freshness")).to_have_text("")
     expect(page.locator(".data-sources")).to_have_count(0)
     assert not page.problems.errors
+
+
+def test_stale_projections_say_so_in_words(page):
+    fake_meta(page, stale_sync=True)
+    page.goto("/finder/")
+    page.locator(".data-sources summary").click()
+    expect(page.locator(".data-sources li").first).to_contain_text("(week 11, may be out of date)")
+
+
+def test_format_when(page):
+    page.goto("/finder/")
+    when = page.evaluate("""() => {
+        const now = new Date(2026, 10, 20, 15, 0);  // Fri Nov 20, 3 pm, local time
+        const f = (d) => window.PlayerUI.formatWhen(d && d.toISOString(), now);
+        return {
+            today: f(new Date(2026, 10, 20, 9, 5)),
+            yesterday: f(new Date(2026, 10, 19, 21, 0)),
+            week: f(new Date(2026, 10, 16, 8, 0)),
+            old: f(new Date(2026, 10, 2, 8, 0)),
+            future: f(new Date(2026, 10, 25, 8, 0)),
+            bad: window.PlayerUI.formatWhen("not a time", now),
+            none: window.PlayerUI.formatWhen(null, now),
+        };
+    }""")
+    assert when["today"].startswith("today ") and when["yesterday"].startswith("yesterday ")
+    assert when["week"].startswith("Mon ")
+    assert "Nov" in when["old"] and "Nov" in when["future"]  # a date, not a weekday that looks like this week
+    assert when["bad"] == "" and when["none"] == ""
