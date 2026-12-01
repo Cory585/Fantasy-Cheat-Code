@@ -13,6 +13,9 @@
 // device), the server refuses with a 409. Saves of one league go out one at a time. `save` then rejects with an error whose `conflict`
 // is true and whose `league` is the server's copy, and `onChange` listeners on this page run
 // so they can reload. Nothing is overwritten until the page loads the newer copy.
+//
+// The same profile also holds flagged players (`flags`, used through /flags.js) and saved
+// Player finder searches (`searches`, used through /saved-searches.js).
 
 window.LeagueStore = (() => {
   const PROFILE_KEY = "fcc.profile.v1";
@@ -99,18 +102,25 @@ window.LeagueStore = (() => {
       throw new Error("Couldn't reach the server.");
     }
     if (response.ok) return response.status === 204 ? null : response.json();
-    throw await problem(response);
+    throw await problem(response, path);
+  }
+
+  // What a request to `path` saves, for error messages.
+  function subject(path) {
+    if (path.startsWith("/flags")) return { change: "flag changes", things: "flagged players" };
+    if (path.startsWith("/searches")) return { change: "search changes", things: "saved searches" };
+    return { change: "league changes", things: "leagues", invalid: "That league couldn't be saved: check its name, spots, and roster." };
   }
 
   // An Error for a failed response, with its HTTP `status` and error `code`.
-  async function problem(response) {
+  async function problem(response, path = "/leagues") {
     let body = null;
     try {
       body = await response.json();
     } catch {
       // not JSON
     }
-    const error = new Error(message(response, body));
+    const error = new Error(message(response, body, subject(path)));
     error.status = response.status;
     error.code = body && typeof body.code === "string" ? body.code : null;
     if (response.status === 409 && body && body.code === "league_conflict" && body.league) {
@@ -120,21 +130,21 @@ window.LeagueStore = (() => {
     return error;
   }
 
-  function message(response, body) {
+  function message(response, body, { change, things, invalid = "That couldn't be saved: check what you entered." }) {
     if (response.status === 429) {
       const wait = Number(response.headers.get("Retry-After"));
       return Number.isFinite(wait) && wait > 0
-        ? `Too many league changes at once. Try again in ${wait} second${wait === 1 ? "" : "s"}.`
-        : "Too many league changes at once. Try again shortly.";
+        ? `Too many ${change} at once. Try again in ${wait} second${wait === 1 ? "" : "s"}.`
+        : `Too many ${change} at once. Try again shortly.`;
     }
     if (body && body.code === "league_conflict") {
       return "This league was changed in another tab or on another device. Reload to see the latest version.";
     }
     // The server's own explanation, when it sent one.
     if (body && typeof body.detail === "string" && body.detail.trim()) return body.detail.trim();
-    if (response.status === 422) return "That league couldn't be saved: check its name, spots, and roster.";
-    if (response.status >= 500) return "Your leagues can't be loaded or saved right now. Try again in a moment.";
-    return "Something went wrong with your leagues. Reload the page and try again.";
+    if (response.status === 422) return invalid;
+    if (response.status >= 500) return `Your ${things} can't be loaded or saved right now. Try again in a moment.`;
+    return `Something went wrong with your ${things}. Reload the page and try again.`;
   }
 
   // ---------- Versions ----------
@@ -328,15 +338,20 @@ window.LeagueStore = (() => {
 
   // ---------- Flagged players ----------
 
-  // Waiver targets flagged on this profile (/flags), as a Set of player ids, most recent
-  // first. Each change tells other tabs through `onChange`, like a league save.
-  const flagIds = (result) => new Set(result.flags.map((f) => f.player_id));
+  // Waiver targets flagged on this profile (/flags): lists of `{player_id, added, note}`, most
+  // recent first. Each change tells other tabs through `onChange`, like a league save.
   const flags = {
     async list() {
-      return flagIds(await call("GET", "/flags"));
+      return (await call("GET", "/flags")).flags;
     },
     async add(id) {
-      const result = flagIds(await call("PUT", `/flags/${encodeURIComponent(id)}`));
+      const result = (await call("PUT", `/flags/${encodeURIComponent(id)}`)).flags;
+      announce();
+      return result;
+    },
+    // Sets a flag's note (flagging the player if they weren't); "" clears it.
+    async setNote(id, note) {
+      const result = (await call("PUT", `/flags/${encodeURIComponent(id)}`, { note })).flags;
       announce();
       return result;
     },
@@ -350,8 +365,38 @@ window.LeagueStore = (() => {
     },
   };
 
+  // ---------- Saved searches ----------
+
+  // Player finder searches saved on this profile (/searches), oldest first. Each change tells
+  // other tabs through `onChange`, like a league save.
+  const searches = {
+    async list() {
+      return call("GET", "/searches");
+    },
+    async create(search) {
+      const saved = await call("POST", "/searches", search);
+      announce();
+      return saved;
+    },
+    // `change`: {name} and/or {filters, players}.
+    async update(id, change) {
+      const saved = await call("PUT", `/searches/${encodeURIComponent(id)}`, change);
+      announce();
+      return saved;
+    },
+    async remove(id) {
+      try {
+        await call("DELETE", `/searches/${encodeURIComponent(id)}`);
+      } catch (error) {
+        if (error.status !== 404) throw error; // already deleted (another tab): that's fine
+      }
+      announce();
+    },
+  };
+
   return {
     flags,
+    searches,
     SLOTS, DEFAULT_SLOTS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
     profileKey, useProfileKey, isValidKey, isPersistent: () => (profileKey(), persistent),
     list, create, save, remove, clean, activeLeague, setActive, hasTeam, onChange, picker,

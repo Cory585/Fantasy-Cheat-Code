@@ -565,7 +565,7 @@ window.PlayerUI = (() => {
 
   return {
     POSITIONS, el, svg, ordinal, plural, request, RequestError, responseError, errorMessage, getJson, messageOf, errorBlock, countdown,
-    loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch, matchesQuery, TEAM_NAMES,
+    loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch, matchesQuery, normalize, TEAM_NAMES,
     matchupText, gameBadges, formatWhen, dataSources,
   };
 })();

@@ -10,6 +10,7 @@ from app.api.dependencies import get_live_drafts
 from app.data.sources.espn_draft import EspnDraft, EspnDraftPick, EspnDraftTeam, LeaguePrivate
 from app.main import app
 from app.services.live_draft import LiveDrafts
+from tests.e2e.conftest import wait_until
 
 pytestmark = pytest.mark.e2e
 
@@ -235,7 +236,7 @@ def test_disconnect_forgets_the_session(page, espn):
     expect(page.locator("#live-message")).to_contain_text("Disconnected")
     expect(page.locator('#league-size button[data-teams="8"]')).to_be_enabled()
     expect(page.locator(".pick.is-taken")).to_have_count(0)
-    page.wait_for_function("() => !sessionStorage.getItem('fcc-live-draft')")
+    wait_until(page, "() => !sessionStorage.getItem('fcc-live-draft')")
     page.wait_for_timeout(300)
     assert len(espn.drafts) == 0
 

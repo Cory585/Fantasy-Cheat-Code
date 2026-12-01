@@ -5,8 +5,8 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Tool | Page | What it does |
 |---|---|---|
 | Trade analyzer | `/` | Values each side of a trade over replacement, adjusted for schedule, recent form, and injuries; explains why each side wins or loses and breaks down every player's strengths and concerns |
-| Player finder | `/finder/` | Finds players by tag: slot or outside receiver, deep threat, high target share, red-zone target, workhorse or goal-line back, hot streak, rookie, and more |
-| Flagged players | `/flagged/` | Keeps a list of waiver targets (flag them here, in the finder, or on a player's page), narrowed by the finder's tags and sorted by how many chosen tags each fits |
+| Player finder | `/finder/` | Finds players by tag: slot or outside receiver, deep threat, high target share, red-zone target, workhorse or goal-line back, hot streak, rookie, and more. Searches can be saved on your profile, with how many players are new since |
+| Flagged players | `/flagged/` | Keeps a list of waiver targets (flag them here, in the finder, or on a player's page) with a private note on each, narrowed by the finder's tags or a name/note filter and sorted by how many chosen tags each fits |
 | Injury report | `/injuries/` | This week's injury report with players new to it first, by team, position, week, your lineup, or your flagged players |
 | Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues; shows each game's weather, dome, and Vegas total, and the week's shootouts and worst weather |
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
@@ -59,12 +59,12 @@ flowchart LR
         db[("fantasy.db<br/>SQLite stats, market, weather")]
         models[("defense_model.json<br/>kicker_model.json")]
         profiles[("profiles.db<br/>ESPN profile cache")]
-        leaguesdb[("leagues.db<br/>leagues and flags per profile")]
+        leaguesdb[("leagues.db<br/>leagues, flags, and saved searches per profile")]
     end
 
     subgraph api["FastAPI app (backend/app)"]
         mw["Middleware<br/>rate limit, body size, security headers"]
-        routes["Routes<br/>/players /trades /start-sit /draft<br/>/defenses /leagues /flags /tags<br/>/injuries /meta"]
+        routes["Routes<br/>/players /trades /start-sit /draft<br/>/defenses /leagues /flags /searches<br/>/tags /injuries /meta"]
         deps["dependencies.py<br/>reloads data when files change"]
         services["Services<br/>valuation, trade analyzer, start/sit,<br/>K/DST models, defense breakdown,<br/>draft planner, outlooks, profiles"]
     end
@@ -110,14 +110,17 @@ backend/
   app/
     main.py        app, middleware, router registration, static site
     config.py      settings from environment variables
-    api/           routes, dependency wiring, errors, rate limiting, security headers
+    api/           routes, dependency wiring, errors, rate limiting, security headers;
+                   profile_key.py is what every profile route (/leagues, /flags, /searches) shares
     services/      valuation, trades, start/sit, draft, defense breakdown, matchups, outlooks, profiles
     data/          sync and collect jobs, repositories, caches, sources/ (Sleeper, ESPN, nflverse, weather)
     defense/       DST features, scoring, ridge model, and training
     kicker/        kicker features and training (shares the DST model code)
     models/        Pydantic request and response models
   tests/           unit, API, property, stress, fuzz, and e2e/ browser tests
-frontend/          static HTML, CSS, and JS, one folder per page
+frontend/          static HTML, CSS, and JS, one folder per page, plus shared scripts:
+                   player-search.js (helpers every page uses), league-store.js (the profile API
+                   client), flags.js and saved-searches.js (UI shared across pages)
 ```
 
 ## Getting started
@@ -172,7 +175,8 @@ says its stats aren't available yet.
 | `GET /defenses/{team}` | One defense by position group and unit, with league ranks, fantasy points allowed, and next games' DST projections |
 | `GET /leagues`, `POST /leagues` | The leagues on a profile (`X-Profile-Key` header), and adding one |
 | `GET /leagues/{id}`, `PUT /leagues/{id}`, `DELETE /leagues/{id}` | One league: read, save (send `If-Match` with its `version` to refuse overwriting a newer save: `409 league_conflict`), remove |
-| `GET /flags`, `PUT /flags/{player_id}`, `DELETE /flags/{player_id}` | Flagged players (waiver targets) on a profile (`X-Profile-Key` header): list, flag, unflag; up to 100 |
+| `GET /flags`, `PUT /flags/{player_id}`, `DELETE /flags/{player_id}` | Flagged players (waiver targets) on a profile (`X-Profile-Key` header): list, flag (optionally with a private `note`), unflag; up to 100 |
+| `GET /searches`, `POST /searches`, `PUT /searches/{id}`, `DELETE /searches/{id}` | Saved Player finder searches on a profile (`X-Profile-Key` header): list, save, rename or refresh, remove; up to 20 |
 
 Example trade:
 

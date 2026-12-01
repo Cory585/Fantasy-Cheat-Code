@@ -5,7 +5,8 @@
 // pages, scripts, and styles come from the network when it answers and are saved as they
 // arrive; when it doesn't, the saved copy is served and the page is told (it shows an
 // offline banner with when the data was saved). Only public, read-only data is saved:
-// anything tied to a profile (leagues, flags) or a live draft always goes to the network.
+// anything tied to a profile (leagues, flags, saved searches) or a live draft always goes to
+// the network.
 
 const CACHE = "fcc-v3";
 const MAX_DATA = 60; // saved API answers kept; the oldest go first
@@ -15,7 +16,7 @@ const SHELL = [
   "/draft/", "/team/", "/profile/", "/player/", "/404.html",
   "/styles.css", "/vendor/lenis.css", "/vendor/gsap.min.js", "/vendor/lenis.min.js",
   "/theme-boot.js", "/theme.js", "/backdrop.js", "/motion.js", "/player-search.js", "/league-store.js",
-  "/flags.js", "/share-card.js", "/pwa.js", "/app.js", "/start-sit/start-sit.js", "/week/week.js",
+  "/flags.js", "/saved-searches.js", "/share-card.js", "/pwa.js", "/app.js", "/start-sit/start-sit.js", "/week/week.js",
   "/injuries/injuries.js", "/tiers/tiers.js", "/finder/finder.js", "/flagged/flagged.js",
   "/defense/defense.js", "/draft/draft.js", "/team/team.js", "/profile/profile.js", "/player/player.js",
   "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png",
@@ -23,7 +24,7 @@ const SHELL = [
 // Public GET endpoints whose last answer is worth showing offline.
 const PUBLIC_DATA = ["/players", "/tags", "/tiers", "/injuries", "/meta", "/defenses"];
 // Never saved: profile data and live connections.
-const PRIVATE = ["/leagues", "/flags", "/draft/live", "/start-sit/lineup"];
+const PRIVATE = ["/leagues", "/flags", "/searches", "/draft/live", "/start-sit/lineup"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {

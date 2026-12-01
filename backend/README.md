@@ -84,6 +84,7 @@ Sleeper or ESPN directly; they only read the cache.
 | `KICKER_MODEL_PATH` | `backend/data/kicker_model.json` |
 | `MODEL_WEIGHT` | `0.5` (share of a K/DST weekly projection from its matchup model) |
 | `MAX_STORED_FLAGS` | `1000000` (flagged players kept across every profile) |
+| `MAX_STORED_SEARCHES` | `200000` (saved Player finder searches kept across every profile) |
 
 ## Player and team database
 
@@ -545,13 +546,45 @@ pages have a Flag toggle too.
 
 | Request | Does |
 |---|---|
-| `GET /flags` | `{"flags": [{"player_id": "4984", "added": "2026-11-30T19:00:00Z"}], "max_flags": 100}`, most recent first |
-| `PUT /flags/{player_id}` | Flags a player (flagging one already flagged keeps the first time) and returns the list |
-| `DELETE /flags/{player_id}` | Unflags. `204` |
+| `GET /flags` | `{"flags": [{"player_id": "4984", "added": "2026-11-30T19:00:00Z", "note": "monitor after bye"}], "max_flags": 100}`, most recent first |
+| `PUT /flags/{player_id}` | Flags a player (flagging one already flagged keeps the first time) and returns the list. An optional body `{"note": "..."}` sets the flag's private note; `""` or `null` clears it, and without a body the note stays as it is |
+| `DELETE /flags/{player_id}` | Unflags, deleting the note. `204` |
+
+Notes are up to 200 characters, trimmed to one line with single spaces, and stored and returned
+as plain text; the pages always insert them as text, never as HTML. They show under the player
+on the Flagged page (where the filter matches names, teams, and notes), on the player's page,
+and on the Injury report. A database made before notes gets the column on first use
+(`migrate()` in `app/data/league_store.py`).
 
 Errors: `401 profile_key_required`, `404 flag_not_found`, `409 flag_limit` (already 100),
-`503 leagues_unavailable`, `503 flags_full` (the server holds `MAX_STORED_FLAGS` across all
-profiles). Flagging and unflagging share the roster-edit rate limit.
+`422 invalid_request` (a note over 200 characters), `503 leagues_unavailable`, `503 flags_full`
+(the server holds `MAX_STORED_FLAGS` across all profiles). Flagging and unflagging have their
+own rate limit (`flag-edits`, below).
+
+### Saved searches
+
+A profile can save up to **20 Player finder searches**, stored with its leagues in `leagues.db`.
+Each is a name, the finder's filters, and the players that matched when it was saved, so the
+finder can say how many match now and how many are **new since** it was saved. The finder lists
+them above its tags (save, open, rename, delete, and Mark seen, which saves the current matches);
+the Flagged page lists them too, as links back into the finder. Filters are validated fields,
+not a raw query string: tag keys (up to 20), `match` (`all` or `any`), `position`, and `query`
+(the finder's name filter, up to 40 characters). Only the best 1,000 matches are kept with a
+search; one that hit that cap doesn't claim anyone is new, since it can't tell. A search saved
+under rules that have since got stricter is still listed as it was saved.
+
+| Request | Does |
+|---|---|
+| `GET /searches` | `{"searches": [...], "max_searches": 20}`, oldest first |
+| `POST /searches` | Saves one: `{"name": "RB2 targets", "filters": {"tags": ["committee_back", "snaps_rising"], "match": "all", "position": "RB", "query": ""}, "players": ["9221"]}` (`players`: up to 1,000 ids). `201` |
+| `PUT /searches/{id}` | `{"name": "..."}` renames it; `{"filters": {...}, "players": [...]}` (always together) replaces what it searches for. What's left out stays |
+| `DELETE /searches/{id}` | Removes it. `204` |
+
+Errors: `401 profile_key_required`, `404 search_not_found`, `409 search_limit` (already 20),
+`422 invalid_search` (filters without players or the other way round, or nothing to change),
+`503 leagues_unavailable`,
+`503 searches_full` (the server holds `MAX_STORED_SEARCHES` across all profiles). Saving,
+renaming, and removing have their own rate limit (`search-edits`, below).
 
 ## Injury report
 
@@ -628,14 +661,14 @@ stable for clients to branch on:
 | 400 | `bad_request` (including unparseable bodies), `invalid_if_match` |
 | 401 | `profile_key_required` |
 | 403 | `espn_private_league` (ESPN refused: add or refresh the league's cookies) |
-| 404 | `not_found`, `player_not_found`, `league_not_found`, `espn_league_not_found`, `live_draft_not_found` |
+| 404 | `not_found`, `player_not_found`, `league_not_found`, `flag_not_found`, `search_not_found`, `espn_league_not_found`, `live_draft_not_found` |
 | 405 | `method_not_allowed` |
-| 409 | `league_limit`, `league_conflict` |
+| 409 | `league_limit`, `league_conflict`, `flag_limit`, `search_limit` |
 | 413 | `payload_too_large` (bodies over 256 KB) |
-| 422 | `invalid_request`, `invalid_trade`, `scoring_unavailable`, `invalid_draft_slot`, `invalid_drafted`, `invalid_start_sit`, `invalid_lineup`, `invalid_week` |
+| 422 | `invalid_request`, `invalid_trade`, `scoring_unavailable`, `invalid_draft_slot`, `invalid_drafted`, `invalid_start_sit`, `invalid_lineup`, `invalid_week`, `invalid_search` |
 | 429 | `rate_limited` (with a `Retry-After` header, in seconds) |
 | 500 | `internal_error` (details are logged on the server, never returned) |
-| 502 / 503 / 504 | `upstream_error`, `espn_unavailable`, `service_unavailable`, `leagues_unavailable`, `leagues_full`, `live_draft_busy`, `upstream_timeout` |
+| 502 / 503 / 504 | `upstream_error`, `espn_unavailable`, `service_unavailable`, `leagues_unavailable`, `leagues_full`, `flags_full`, `searches_full`, `live_draft_busy`, `upstream_timeout` |
 
 Validation errors don't echo the submitted input back. Browsers that hit a missing page get
 `frontend/404.html`; API clients (no `text/html` in `Accept`) get the JSON 404.
@@ -648,6 +681,8 @@ Validation errors don't echo the submitted input back. Browsers that hit a missi
 | `upstream` | endpoints that call outside providers (`/players/{id}/profile`) | 10 | 1 every 5 seconds |
 | `league-changes` | making or removing a league (`POST /leagues`, `DELETE /leagues/{id}`) | 12 | 4 a minute |
 | `league-edits` | saving a league (`PUT /leagues/{id}`) | 60 | 1 per second |
+| `flag-edits` | flagging, unflagging, and notes (`PUT`/`DELETE /flags/{player_id}`) | 60 | 1 per second |
+| `search-edits` | saving, changing, and removing searches (`POST /searches`, `PUT`/`DELETE /searches/{id}`) | 30 | 1 every 2 seconds |
 | `live-draft-start` | connecting a live ESPN draft (`POST /draft/live`) | 6 | 3 a minute |
 
 A rule can be limited to certain methods, so reading leagues only counts against `all`. The
