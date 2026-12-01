@@ -143,7 +143,9 @@ class PageProblems:
 
 @pytest.fixture
 def page(browser, base_url):
-    context = browser.new_context(base_url=base_url, viewport={"width": 1280, "height": 900})
+    # Service workers would answer requests before page.route sees them, so tests that mock the
+    # API run without one (test_pwa.py makes its own context to test it).
+    context = browser.new_context(base_url=base_url, viewport={"width": 1280, "height": 900}, service_workers="block")
 
     def offline(route):
         url = route.request.url

@@ -1,0 +1,21 @@
+{
+  "name": "Fantasy Cheat Code",
+  "short_name": "Cheat Code",
+  "description": "Fantasy football trade, start/sit, draft, injury, and lineup tools.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#eef1ef",
+  "theme_color": "#2e6a4c",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "This week", "url": "/week/" },
+    { "name": "Start/sit", "url": "/start-sit/" },
+    { "name": "Injury report", "url": "/injuries/" }
+  ]
+}

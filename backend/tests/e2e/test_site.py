@@ -6,7 +6,8 @@ from playwright.sync_api import expect
 
 pytestmark = pytest.mark.e2e
 
-PAGES = ["/", "/finder/", "/draft/", "/tiers/", "/start-sit/", "/team/", "/profile/", "/player/?id=9221"]
+PAGES = ["/", "/finder/", "/draft/", "/tiers/", "/start-sit/", "/team/", "/profile/", "/player/?id=9221",
+         "/injuries/", "/flagged/", "/week/"]
 
 
 @pytest.mark.parametrize("path", PAGES)
@@ -160,8 +161,8 @@ def test_every_nav_tab_is_visible_without_scrolling(page, width):
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/finder/")
     links = page.locator(".nav-links a")
-    expect(links).to_have_count(10)
-    boxes = [links.nth(i).bounding_box() for i in range(10)]
+    expect(links).to_have_count(11)
+    boxes = [links.nth(i).bounding_box() for i in range(11)]
     assert all(b["x"] >= 0 and b["x"] + b["width"] <= width for b in boxes), boxes
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 
@@ -223,3 +224,12 @@ def test_data_saver_skips_the_portrait(page):
     expect(page.locator("canvas.star-portrait")).to_have_count(0)
     assert asked == []
     assert page.problems.errors == []
+
+
+def test_browser_bar_color_follows_the_site_theme(page):
+    page.goto("/")
+    bar = page.locator('meta[name="theme-color"]')
+    before = bar.get_attribute("content")
+    page.click("#theme-toggle")
+    after = bar.get_attribute("content")
+    assert {before, after} == {"#2e6a4c", "#121a16"}

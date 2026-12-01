@@ -254,7 +254,34 @@
     );
     const title = el("h2", null, `Start ${listNames(starters)}`);
     box.append(head, title, el("p", "ss-summary", a.recommendation.summary), confidenceMeter(a));
+    if (window.ShareCard) box.append(window.ShareCard.button(() => compareCard(a, starters, confidence)));
     return box;
+  }
+
+  // The share card for a start/sit call: the call, each player's expected points, and the
+  // top starter's main reasons. The link reopens the same comparison.
+  function compareCard(a, starters, confidence) {
+    const top = a.players.find((pw) => pw.recommended) || a.players[0];
+    const pct = Math.round(a.recommendation.probability * 100);
+    const last = a.players[a.starts - 1].player.name;
+    const next = a.players[a.starts].player.name;
+    return {
+      headline: `Start ${listNames(starters)}`,
+      detail: `${confidence.label}: ${last} outscores ${next} in ${pct}% of simulated weeks.`,
+      columns: [{
+        title: `Week ${a.week}, ${SLOT_NAMES[a.slot] || a.slot} spot: expected points`,
+        // "start" goes with the points, so a long name is cut without losing it.
+        rows: a.players.map((pw) => ({
+          label: pw.player.name,
+          pos: pw.player.position,
+          value: `${pw.recommended ? "Start · " : ""}${pw.status === "bye" ? "Bye" : fmt(pw.projection)}`,
+        })),
+      }],
+      // The same reasons the page lists for the pick; neutral ones get a plain bullet.
+      reasons: (top.reasons || []).map((r) => ({ text: r.text, effect: r.effect === "neutral" ? null : r.effect })),
+      filename: "start-sit",
+      link: location.href,
+    };
   }
 
   function confidenceMeter(a) {
@@ -471,8 +498,45 @@
       el("p", "section-note", `Projected ${fmt(a.projected_total)} points from ${a.lineup.filter((s) => s.starter).length} starters.`));
     const edit = el("a", "btn btn-quiet", "Edit team");
     edit.href = `/team/?league=${encodeURIComponent(state.team.id)}`;
-    head.append(title, edit);
+    const actions = el("div", "ss-lineup-actions");
+    if (window.ShareCard) actions.append(window.ShareCard.button(() => lineupCard(a, name)));
+    actions.append(edit);
+    head.append(title, actions);
     return head;
+  }
+
+  // The share card for a lineup: starters by spot and the best of the bench. The link only
+  // reopens it for this profile (leagues are private to it), so the card carries the content.
+  function lineupCard(a, name) {
+    const starters = a.lineup.filter((s) => s.starter);
+    const row = (s) => ({
+      label: `${s.slot === "SUPERFLEX" ? "SFLEX" : s.slot}  ${s.starter.player.name}`,
+      pos: s.starter.player.position,
+      value: s.starter.status === "bye" ? "Bye" : fmt(s.starter.projection),
+    });
+    // Every starter has to fit: a big lineup takes both columns and leaves the bench off.
+    const half = Math.ceil(starters.length / 2);
+    const columns = starters.length > 7
+      ? [{ title: "Starters", rows: starters.slice(0, half).map(row) },
+        { title: "Starters, continued", rows: starters.slice(half).map(row) }]
+      : [{ title: "Starters", rows: starters.map(row) },
+        { title: "Bench", rows: a.bench.slice(0, 8).map((pw) => ({
+          label: pw.player.name, pos: pw.player.position, value: pw.status === "bye" ? "Bye" : fmt(pw.projection),
+        })) }];
+    return {
+      headline: `${name}: week ${a.week} lineup`,
+      headlineLines: 1, // a long league name is cut, so the space below fits every starter
+      detail: `Projected ${fmt(a.projected_total)} points from ${starters.length} starters.`,
+      columns,
+      // One closest call leaves room for the whole lineup.
+      reasons: a.close_calls.slice(0, 1).map((index) => {
+        const spot = a.lineup[index];
+        return { text: `Closest call, ${spot.slot === "SUPERFLEX" ? "SFLEX" : spot.slot}: ${spot.starter.player.name} over ${spot.alternative.player.name} `
+          + `(${Math.round(spot.probability * 100)}%)`, effect: null };
+      }),
+      filename: "lineup",
+      link: location.href,
+    };
   }
 
   // Saved players the pool no longer has (e.g. released) are left out; same wording as My team.

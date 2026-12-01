@@ -11,6 +11,7 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues |
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
 | Defense breakdown | `/defense/` | Ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
+| This week | `/week/` | A checklist for each league: starters who might not play, empty spots, what changed since your last visit, the closest calls, and flagged players on the injury report; prints cleanly |
 | My team | `/team/` | Saves your roster and lineup spots for each league |
 | Profile | `/profile/` | Holds your leagues (up to 10): add, rename, remove, and move them to another device |
 | Player profiles | `/player/?id=…` | Bio, NFL and college stats, and combine results |
@@ -21,6 +22,8 @@ Across the site:
 - **Light and dark mode.** A round switch on every page (moon for dark, sun for light): fixed to the bottom-right corner on wide screens, and at the top right beside the site name on narrower ones, so it never covers content. It follows the system setting until you use it, then remembers your choice.
 - **Star portrait.** The main pages show a star player's headshot dissolving in and out of the backdrop in dithered dots, tinted to the player's jersey. The same star carries over as you switch pages, and only the first page of a visit fades it in. A new star appears about once a minute.
 - **Rank colors.** On the Defenses page, each stat bar is shaded by league rank, from blue at the top through yellow to vermillion at the bottom.
+- **Share images.** The trade verdict, a start/sit call, and your lineup each have a Share image button that draws a card (players, verdict, top reasons) to copy into a league chat or download, plus a link that reopens the same result. Cards are drawn in the browser; nothing is uploaded.
+- **Installable and offline.** The site can be installed as an app (home-screen icon, opens without the browser bar). A service worker serves saved pages and public data when the network is down, with a banner saying when they were saved; your leagues and flags are never stored by it.
 - **Color-blind-safe palette.** Good and bad are blue and vermillion rather than green and red, positions use the Okabe-Ito colors, and every colored mark also says what it means in text, so nothing depends on telling red from green.
 
 ## Releases
