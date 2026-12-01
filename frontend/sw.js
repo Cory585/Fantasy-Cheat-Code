@@ -7,7 +7,7 @@
 // offline banner with when the data was saved). Only public, read-only data is saved:
 // anything tied to a profile (leagues, flags) or a live draft always goes to the network.
 
-const CACHE = "fcc-v1";
+const CACHE = "fcc-v2";
 const SHELL = [
   "/", "/start-sit/", "/week/", "/injuries/", "/tiers/", "/finder/", "/flagged/", "/defense/",
   "/draft/", "/team/", "/profile/", "/player/", "/404.html",
@@ -57,13 +57,23 @@ async function tellPage(clientId, response) {
 async function networkFirst(event) {
   const { request } = event;
   const cache = await caches.open(CACHE);
+  const savedCopy = async () => (await cache.match(request))
+    || (request.mode === "navigate" ? cache.match(new URL(request.url).pathname) : null);
   try {
     const response = await fetch(request);
     if (response.ok && response.type === "basic") cache.put(request, response.clone());
+    // The server answered but couldn't serve it (overloaded, rate limited): the saved copy is
+    // more useful than the error.
+    if (response.status >= 500 || response.status === 429) {
+      const saved = await savedCopy();
+      if (saved) {
+        tellPage(event.resultingClientId || event.clientId, saved);
+        return saved;
+      }
+    }
     return response;
   } catch (error) {
-    const saved = await cache.match(request)
-      || (request.mode === "navigate" ? await cache.match(new URL(request.url).pathname) : null);
+    const saved = await savedCopy();
     if (saved) {
       tellPage(event.resultingClientId || event.clientId, saved);
       return saved;
