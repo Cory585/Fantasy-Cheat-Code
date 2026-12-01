@@ -220,6 +220,65 @@ window.PlayerUI = (() => {
     note.textContent = dataWarning(await loadMeta()) || "";
   }
 
+  // ---------- Weekly charts ----------
+
+  /**
+   * A bar per week, from /players/{id}/usage `weeks`. Weeks the player missed or his team was
+   * on bye are gaps marked "Out" or "Bye", never zero bars, and a week with no number (say,
+   * no snap counts yet) is a gap marked "–".
+   *   title    what's charted, e.g. "Snap share"
+   *   value    (week) => number or null
+   *   format   (number) => text, e.g. 72%
+   *   max      the top of the scale (default: the highest value), so charts can share one
+   * Returns a <figure>, with the values in its label for screen readers.
+   */
+  function weeklyChart({ weeks, title, value, format = (v) => String(v), max = null }) {
+    const values = weeks.map((w) => (w.status === "played" ? value(w) : null));
+    const top = max ?? Math.max(...values.filter((v) => v != null), 0);
+    const barWidth = 22;
+    const gap = 6;
+    const height = 120;
+    const headroom = 16;
+    const footer = 30;
+    const width = Math.max(weeks.length * (barWidth + gap), barWidth + gap);
+    const describe = (w, v) => {
+      if (w.status === "bye") return `week ${w.week} bye`;
+      if (w.status === "missed") return `week ${w.week} out`;
+      return `week ${w.week} ${v == null ? "no data" : format(v)}`;
+    };
+    const chart = svg("svg", {
+      viewBox: `0 0 ${width} ${height}`, class: "weekly-chart", role: "img",
+      "aria-label": `${title} by week: ${weeks.map((w, i) => describe(w, values[i])).join(", ")}`,
+    });
+    chart.style.maxWidth = `${width * 1.6}px`;
+    const base = height - footer;
+    chart.append(svg("line", { x1: 0, x2: width, y1: base, y2: base, class: "baseline" }));
+    weeks.forEach((w, i) => {
+      const x = i * (barWidth + gap) + gap / 2;
+      const center = x + barWidth / 2;
+      const v = values[i];
+      const group = svg("g", { class: `weekly-bar is-${w.status}` });
+      group.append(svg("title", {}, describe(w, v).replace(/^week/, "Week")));
+      if (v != null && top > 0) {
+        const barHeight = Math.max(((base - headroom) * v) / top, v > 0 ? 2 : 0);
+        group.append(svg("rect", { x, y: base - barHeight, width: barWidth, height: barHeight, rx: 2 }));
+      } else {
+        const mark = w.status === "bye" ? "Bye" : w.status === "missed" ? "Out" : "–";
+        group.append(svg("text", { x: center, y: base - 4, "text-anchor": "middle", class: "weekly-gap" }, mark));
+      }
+      group.append(svg("text", { x: center, y: base + 14, "text-anchor": "middle", class: "weekly-week" }, String(w.week)));
+      chart.append(group);
+    });
+    const figure = el("figure", "weekly-figure");
+    const caption = el("figcaption", null, title);
+    const latest = [...values].reverse().find((v) => v != null);
+    if (latest != null) caption.append(el("span", "weekly-latest", ` · latest ${format(latest)}`));
+    figure.append(caption, chart);
+    return figure;
+  }
+
+  const percent = (share) => `${Math.round(share * 100)}%`;
+
   function teamLogoUrl(team) {
     const code = (ESPN_LOGO_CODES[team] || team).toLowerCase();
     return `https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500/${code}.png&w=80&h=80`;
@@ -470,5 +529,6 @@ window.PlayerUI = (() => {
   return {
     POSITIONS, el, svg, ordinal, plural, request, RequestError, responseError, errorMessage, getJson, messageOf, errorBlock, countdown,
     loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch, matchesQuery, TEAM_NAMES,
+    weeklyChart, percent,
   };
 })();

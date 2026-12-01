@@ -83,7 +83,7 @@ def get_player_usage(
     repo: PlayerRepository = Depends(get_player_repository),
     usage: UsageData = Depends(get_usage_data),
 ) -> PlayerUsage:
-    """The player's role by week this season: snap share, target and carry share (of his
+    """The player's role by week this season: snap share, target and carry share (of the
     team's totals that game), air yards, red-zone work, and points, with missed games and byes
     marked, plus callouts such as rising snaps. `available` is false without collected data,
     and always for kickers and defenses."""

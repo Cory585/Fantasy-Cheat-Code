@@ -2063,6 +2063,21 @@ main {
   margin-bottom: 0.375rem;
 }
 
+/* Weekly bar charts (PlayerUI.weeklyChart): profile usage and the compare page. */
+.usage-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem 1.5rem; margin-top: 0.75rem; }
+.weekly-figure { margin: 0; min-width: 0; }
+.weekly-figure figcaption { margin-bottom: 0.25rem; font-weight: 600; font-size: 0.9375rem; }
+.weekly-latest { color: var(--muted); font-weight: 400; }
+.weekly-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.weekly-chart .baseline { stroke: var(--line); stroke-width: 1; }
+.weekly-chart rect { fill: var(--turf); }
+.weekly-chart .weekly-bar:hover rect { fill: var(--turf-dark); }
+.weekly-chart .weekly-week { fill: var(--muted); font-size: 9px; }
+.weekly-chart .weekly-gap { fill: var(--muted); font-size: 8px; }
+:root[data-theme="dark"] .weekly-chart rect { fill: var(--good); }
+.usage-callouts { margin: 0.5rem 0 0; padding-left: 1.125rem; }
+.usage-callouts li { margin: 0.125rem 0; font-weight: 600; }
+
 .season-chart { display: block; width: 100%; height: auto; overflow: visible; }
 .season-chart .baseline { stroke: var(--line); stroke-width: 1; }
 .season-chart rect { fill: var(--turf); }
