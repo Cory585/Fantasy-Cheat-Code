@@ -220,6 +220,55 @@ window.PlayerUI = (() => {
     note.textContent = dataWarning(await loadMeta()) || "";
   }
 
+  // ---------- Dates ----------
+
+  // "Fri 3:10 pm" for a time in the last week or the next, "Nov 12" for one further off, in
+  // the viewer's time zone. "" for a missing or unreadable time.
+  function formatWhen(iso, now = new Date()) {
+    const when = iso ? new Date(iso) : null;
+    if (!when || Number.isNaN(when.getTime())) return "";
+    const days = Math.abs(now - when) / 86400000;
+    if (days > 6) return when.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    const day = when.toLocaleDateString(undefined, { weekday: "short" });
+    const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).toLowerCase();
+    return `${day} ${time}`;
+  }
+
+  // ---------- Games ----------
+
+  // "vs KC · O/U 51.5": who a player plays (`home` true = at home), and the Vegas total if known.
+  function matchupText(opponent, home, environment = null) {
+    if (!opponent) return "";
+    const parts = [`${home ? "vs" : "at"} ${opponent}`];
+    if (environment && environment.total != null) parts.push(`O/U ${environment.total}`);
+    return parts.join(" · ");
+  }
+
+  // Drawn icons for game badges (never emoji), in a 16x16 box, stroked in currentColor.
+  const BADGE_ICONS = {
+    wind: ["M2 6h8a2 2 0 1 0-2-2", "M2 10h11a2 2 0 1 1-2 2", "M2 8h5"],
+    rain: ["M4 9a3 3 0 0 1 .5-6 4 4 0 0 1 7.5 1.5A2.5 2.5 0 0 1 12 9z", "M5 11.5l-1 2", "M8.5 11.5l-1 2", "M12 11.5l-1 2"],
+    snow: ["M8 2v12", "M2.8 5l10.4 6", "M2.8 11l10.4-6", "M6.5 3l1.5 1 1.5-1", "M6.5 13l1.5-1 1.5 1"],
+    dome: ["M2 13h12", "M3 13V9a5 5 0 0 1 10 0v4", "M8 4v9"],
+  };
+
+  // A game's weather and dome badges (from a matchup's `environment`), each an icon plus its
+  // text, with what it means in a tooltip and for screen readers. Null when there are none.
+  function gameBadges(environment) {
+    if (!environment || !environment.badges || !environment.badges.length) return null;
+    const list = el("ul", "game-badges");
+    list.setAttribute("aria-label", "Game conditions");
+    for (const badge of environment.badges) {
+      const item = el("li", `game-badge badge-${badge.kind}`);
+      item.title = badge.detail;
+      const icon = svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false", class: "game-badge-icon" });
+      for (const d of BADGE_ICONS[badge.kind] || []) icon.append(svg("path", { d }));
+      item.append(icon, el("span", null, badge.label), el("span", "visually-hidden", `: ${badge.detail}`));
+      list.append(item);
+    }
+    return list;
+  }
+
   function teamLogoUrl(team) {
     const code = (ESPN_LOGO_CODES[team] || team).toLowerCase();
     return `https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500/${code}.png&w=80&h=80`;
@@ -470,5 +519,6 @@ window.PlayerUI = (() => {
   return {
     POSITIONS, el, svg, ordinal, plural, request, RequestError, responseError, errorMessage, getJson, messageOf, errorBlock, countdown,
     loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch, matchesQuery, TEAM_NAMES,
+    matchupText, gameBadges, formatWhen,
   };
 })();

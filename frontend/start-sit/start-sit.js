@@ -6,9 +6,14 @@
 //                    how sure the call is.
 //   Compare players: choose a week and the players competing for one spot, then see who to
 //                    start, how confident the call is, each player's range, and the reasons.
+// Both show each player's game conditions (weather, dome, Vegas total) and, below, the week's
+// Game environment: the highest totals and the worst weather (/start-sit/environment).
 
 (() => {
-  const { el, request, errorMessage, loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch } = window.PlayerUI;
+  const {
+    el, request, errorMessage, getJson, loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch,
+    matchupText, gameBadges, formatWhen,
+  } = window.PlayerUI;
   const $ = (id) => document.getElementById(id);
   const els = {
     status: $("data-status"),
@@ -32,6 +37,7 @@
     lineupAnnounce: $("ss-lineup-announce"),
     league: $("ss-league"),
     fromTeamLabel: $("from-team-label"),
+    environment: $("ss-environment"),
   };
   const Store = window.LeagueStore;
   const noTeam = () => ({ id: null, name: "", slots: { ...Store.DEFAULT_SLOTS }, roster: [] });
@@ -356,9 +362,10 @@
     const title = el("div", "ss-card-title");
     const name = el("a", "player-name", pw.player.name);
     name.href = profileUrl(pw.player.id);
-    const meta = [pw.player.position, pw.player.team];
-    if (pw.matchup) meta.push(`${pw.matchup.home ? "vs" : "at"} ${pw.matchup.opponent}`);
+    const meta = [pw.player.position, pw.player.team, matchupOf(pw)].filter(Boolean);
     title.append(name, el("span", "player-meta", meta.join(" · ")));
+    const conditions = gameBadges(pw.matchup?.environment);
+    if (conditions) title.append(conditions);
     const call = el("span", `ss-call ${pw.recommended ? "ss-call-start" : "ss-call-sit"}`, pw.recommended ? "Start" : "Sit");
     head.append(avatar(pw.player), title, call);
 
@@ -600,6 +607,8 @@
       const name = el("a", "ss-chip-name", pw.player.name);
       name.href = profileUrl(pw.player.id);
       who.append(name, el("span", "player-meta", weekLine(pw)));
+      const conditions = gameBadges(pw.matchup?.environment);
+      if (conditions) who.append(conditions);
       const points = el("span", "ss-spot-points", pw.status === "bye" ? "Bye" : fmt(pw.projection));
       const range = el("span", "ss-spot-range", pw.status === "upcoming" ? `${fmt(pw.floor)}–${fmt(pw.ceiling)}` : "");
       const alt = el("span", "ss-spot-alt");
@@ -664,8 +673,7 @@
       who.append(link, el("span", "player-meta", ` ${pw.player.position}, ${pw.player.team}`));
       const upcoming = pw.status === "upcoming";
       const matchup = pw.status === "bye" ? "Bye"
-        : [pw.matchup && `${pw.matchup.home ? "vs" : "at"} ${pw.matchup.opponent}`,
-          pw.player.injury_status].filter(Boolean).join(" · ") || "—";
+        : [matchupOf(pw), pw.player.injury_status].filter(Boolean).join(" · ") || "—";
       row.append(who,
         el("td", "num", pw.status === "bye" ? "—" : fmt(pw.projection)),
         el("td", "num", upcoming ? `${fmt(pw.floor)}–${fmt(pw.ceiling)}` : "—"),
@@ -678,9 +686,12 @@
     return wrap;
   }
 
+  // "vs KC · O/U 51.5", or "" on a bye.
+  const matchupOf = (pw) => (pw.matchup ? matchupText(pw.matchup.opponent, pw.matchup.home, pw.matchup.environment) : "");
+
   function weekLine(pw) {
     const parts = [`${pw.player.position}, ${pw.player.team}`];
-    if (pw.matchup) parts.push(`${pw.matchup.home ? "vs" : "at"} ${pw.matchup.opponent}`);
+    if (pw.matchup) parts.push(matchupOf(pw));
     if (pw.status === "played") parts.push("final");
     if (pw.player.injury_status) parts.push(pw.player.injury_status);
     return parts.join(" · ");
@@ -742,6 +753,83 @@
     renderChosen();
     renderQuick();
     if (reanalyze) (state.mode === "lineup" ? analyzeLineup : analyze)();
+    loadEnvironment();
+  }
+
+  // ---------- Game environment ----------
+
+  // The week's games with the highest Vegas totals, and the ones with weather past the
+  // thresholds. Hidden when there's nothing to show (no collected database, or a quiet week).
+  let environmentFor = null; // the week shown (or being loaded), so a re-render doesn't refetch
+  let environmentId = 0;
+  async function loadEnvironment() {
+    const week = state.week;
+    if (week == null || week === environmentFor) return;
+    environmentFor = week;
+    const id = ++environmentId;
+    let env;
+    try {
+      env = await getJson(`/start-sit/environment?week=${week}`, "Couldn't load the week's games");
+    } catch {
+      if (id === environmentId) {
+        environmentFor = null; // try again next change
+        els.environment.hidden = true;
+      }
+      return;
+    }
+    if (id !== environmentId) return;
+    renderEnvironment(env);
+  }
+
+  const TOP_TOTALS = 5;
+
+  function renderEnvironment(env) {
+    const section = els.environment;
+    if (!env.by_total.length && !env.weather.length) {
+      section.hidden = true;
+      section.replaceChildren();
+      return;
+    }
+    section.hidden = false;
+    const head = el("div", "section-head");
+    const titles = el("div");
+    titles.append(el("h2", "section-heading", `Game environment, week ${env.week}`));
+    const when = formatWhen(env.forecast_at);
+    titles.append(el("p", "section-note", when
+      ? `Weather from the forecast as of ${when}. Totals are the Vegas over/under.`
+      : "Totals are the Vegas over/under. No forecasts are in for this week yet."));
+    head.append(titles);
+    section.replaceChildren(head);
+    const columns = el("div", "ss-env-columns");
+    if (env.by_total.length) columns.append(gameList("Highest totals", env.by_total.slice(0, TOP_TOTALS), "total"));
+    columns.append(env.weather.length ? gameList("Weather to watch", env.weather, "weather")
+      : emptyList("Weather to watch", when ? "No games pass the wind, rain, or snow thresholds." : "No forecasts yet."));
+    section.append(columns);
+  }
+
+  function gameList(title, games, kind) {
+    const wrap = el("div", `ss-env-list ss-env-${kind}`);
+    wrap.append(el("h3", null, title));
+    const list = el("ol", "ss-env-games");
+    for (const game of games) {
+      const item = el("li", "ss-env-game");
+      item.append(el("span", "ss-env-teams", `${game.away} at ${game.home}`));
+      const lines = [];
+      if (game.total != null) lines.push(`O/U ${game.total}`);
+      if (game.favorite) lines.push(`${game.favorite} by ${game.spread}`);
+      if (lines.length) item.append(el("span", "player-meta", lines.join(" · ")));
+      const conditions = gameBadges(game.environment);
+      if (conditions) item.append(conditions);
+      list.append(item);
+    }
+    wrap.append(list);
+    return wrap;
+  }
+
+  function emptyList(title, text) {
+    const wrap = el("div", "ss-env-list");
+    wrap.append(el("h3", null, title), el("p", "section-note", text));
+    return wrap;
   }
 
   function addPlayer(player) {
