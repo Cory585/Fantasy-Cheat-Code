@@ -23,7 +23,7 @@
   const TRENDING = { trending_adds: "Trending adds", snaps_rising: "Snaps rising", hot: "Hot streak" };
   const CONFIDENCE = { confident: "Confident call", lean: "Lean", toss_up: "Toss-up" };
 
-  const state = { leagues: [], league: null, week: null, players: new Map() };
+  const state = { leagues: [], league: null, week: null, players: new Map(), flagsFailed: false };
   let requestId = 0;
 
   // ---------- Remembering the last lineup (per league, in this browser) ----------
@@ -104,6 +104,9 @@
       const status = RISKY[(pw.player.injury_status || "").toUpperCase()];
       if (pw.status === "bye") {
         list.append(item("alert", [playerLink(pw.player), ` starts at ${spot.slot} but is on bye, and nobody else fits.`]));
+      } else if (!status && pw.status === "upcoming" && pw.play_probability === 0) {
+        list.append(item("alert", [playerLink(pw.player), ` starts at ${spot.slot} but isn't expected to play.`],
+          actionLink("Find a backup", `/finder/?pos=${encodeURIComponent(pw.player.position)}`)));
       } else if (status) {
         // A backup only counts if they can play: the API's best bench option may be out too.
         const alt = spot.alternative;
@@ -125,6 +128,8 @@
         list.append(item("info", [playerLink(pw.player), ` (bench) is ${status.toLowerCase()}. Worth a roster spot?`]));
       }
     }
+    // Anything else the lineup itself warns about.
+    for (const warning of lineup.warnings || []) list.append(item("info", [end(warning)]));
     if (!list.children.length) list.append(item("ok", ["Every starter is expected to play, and every spot is filled."]));
     box.append(list);
     return box;
@@ -173,6 +178,11 @@
     const box = section("Flagged players", "Your waiver targets on this week's injury report, or trending up.");
     const list = el("ul", "week-list");
     const ids = [...Flags.ids()];
+    if (state.flagsFailed) {
+      list.append(item("info", ["Couldn't load your flagged players. Reload to try again."]));
+      box.append(list);
+      return box;
+    }
     if (!ids.length) {
       const link = el("a", null, "Flag waiver targets");
       link.href = "/flagged/";
@@ -277,11 +287,12 @@
     els.print.addEventListener("click", () => window.print());
     noteDataStatus();
     try {
-      const [{ leagues }, players, meta] = await Promise.all([
-        Store.list(), loadPlayers(), loadMeta(), Flags.load().catch(() => null)]);
+      const [{ leagues }, players, meta, flagsLoaded] = await Promise.all([
+        Store.list(), loadPlayers(), loadMeta(), Flags.load().then(() => true, () => false)]);
       state.leagues = leagues;
       state.league = Store.activeLeague(leagues);
       state.players = players;
+      state.flagsFailed = !flagsLoaded;
       // A ?league= that isn't one of yours falls back to your active league: say so in the URL.
       const asked = new URLSearchParams(location.search).get("league");
       if (asked && state.league?.id !== asked) {

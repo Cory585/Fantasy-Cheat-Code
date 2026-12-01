@@ -69,3 +69,12 @@ def test_an_empty_league_clears_the_last_leagues_status(page):
     page.select_option("#week-league-select", label="Empty")
     expect(page.locator(".week-setup")).to_contain_text("Empty has no players yet")
     expect(page.locator("#week-status")).to_have_text("")
+
+
+def test_failed_flags_dont_ask_you_to_flag_players(page):
+    seed(page, ["qb1", "rb1"])
+    page.route("**/flags", lambda route: route.fulfill(status=503, json={"detail": "down", "code": "leagues_unavailable"}))
+    page.goto("/week/")
+    flagged = page.locator(".week-section").nth(3)
+    expect(flagged).to_contain_text("Couldn't load your flagged players")
+    expect(flagged).not_to_contain_text("Flag waiver targets")
