@@ -2,10 +2,12 @@
 
 // Player finder: pick tags (slot receiver, high target share, goal-line back...) and a
 // position to list the players who fit, best projection first. The choices live in the
-// URL (?tag=slot,high_target_share&pos=WR&match=all&q=), so a search can be shared.
+// URL (?tag=slot,high_target_share&pos=WR&match=all&q=), so a search can be shared, and can be
+// saved on the profile (window.SavedSearches, which also does the matching).
 
 (() => {
-  const { el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus, matchesQuery } = window.PlayerUI;
+  const { el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus } = window.PlayerUI;
+  const Saved = window.SavedSearches;
   const $ = (id) => document.getElementById(id);
   const els = {
     status: $("finder-status"),
@@ -18,6 +20,7 @@
     list: $("finder-list"),
     more: $("finder-more"),
     tagsNote: $("tags-note"),
+    saved: $("saved-searches"),
   };
   const PAGE = 50;
   const CATEGORIES = [
@@ -39,6 +42,7 @@
     q: "",
     shown: PAGE,
     loaded: false, // players and tags are in; until then the list shows loading or the error
+    savedPanel: null,
   };
 
   // ---------- URL ----------
@@ -66,13 +70,11 @@
 
   const tagsOf = (id) => state.playerTags[id] || [];
 
-  function matches(player) {
-    if (state.pos && player.position !== state.pos) return false;
-    if (state.q && !matchesQuery(player, state.q)) return false;
-    if (!state.selected.length) return true;
-    const keys = new Set(tagsOf(player.id).map((t) => t.key));
-    return state.match === "all" ? state.selected.every((k) => keys.has(k)) : state.selected.some((k) => keys.has(k));
-  }
+  // The page's choices as a saved search's filters.
+  const filters = () => ({ tags: state.selected, match: state.match, position: state.pos || null,
+    query: state.q.trim().replace(/\s+/g, " ") }); // trimmed, spaces collapsed, as the server saves it
+
+  const matches = (player) => Saved.matches(filters(), player, state.playerTags);
 
   // Tags that apply at the chosen position, with how many of the matching players have each.
   function visibleTags() {
@@ -100,6 +102,7 @@
     const pool = [...state.players.values()].filter((p) => (!state.pos || p.position === state.pos));
     renderTags(countsFor(pool));
     renderResults();
+    state.savedPanel?.render();
   }
 
   function renderTags(counts) {
@@ -251,6 +254,14 @@
       ? `Role, usage, and trend tags come from the ${index.season} season so far.`
       : "Role, usage, and trend tags aren't available yet, so only status tags are shown.";
     writeUrl();
+    state.savedPanel = Saved.panel({
+      container: els.saved,
+      players: () => state.players,
+      playerTags: () => state.playerTags,
+      tagLabels: () => new Map(state.catalog.map((t) => [t.key, t.label])),
+      current: filters,
+      editable: true,
+    });
     render();
   }
 

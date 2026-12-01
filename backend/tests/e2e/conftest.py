@@ -127,6 +127,20 @@ TINY_PNG = bytes.fromhex(
 )
 
 
+def wait_until(page, script, timeout=5000):
+    """Waits until `script` (an expression or a `() => ...` function) is truthy in the page.
+
+    Use this instead of `page.wait_for_function`: that polls by evaluating its predicate inside
+    the page, which the site's Content Security Policy (no 'unsafe-eval') blocks whenever the
+    first check isn't already true, so tests fail at random. `page.evaluate` runs through the
+    browser's debugging protocol, which the policy doesn't apply to."""
+    deadline = time.monotonic() + timeout / 1000
+    while not page.evaluate(script):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"Timed out after {timeout} ms waiting for: {script}")
+        page.wait_for_timeout(50)
+
+
 class PageProblems:
     """Collects console errors, page errors, and CSP violations seen by a page."""
 

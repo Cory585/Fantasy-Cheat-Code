@@ -3,6 +3,8 @@
 import pytest
 from playwright.sync_api import expect
 
+from tests.e2e.conftest import wait_until
+
 pytestmark = pytest.mark.e2e
 
 
@@ -35,8 +37,8 @@ def test_star_portrait_clears_the_nav_title_and_controls(page, path, width):
     page.goto(path)
     portrait = page.locator(".star-portrait")
     expect(portrait).to_be_attached()
-    page.wait_for_function(
-        "() => getComputedStyle(document.querySelector('.star-portrait')).getPropertyValue('--nav-height') !== ''")
+    wait_until(
+        page, "() => getComputedStyle(document.querySelector('.star-portrait')).getPropertyValue('--nav-height') !== ''")
     art = box(portrait)
     nav = box(page.locator(".site-nav"))
     # Wholly below the nav at every width, so the nav doesn't cut off the top of the head (#74).

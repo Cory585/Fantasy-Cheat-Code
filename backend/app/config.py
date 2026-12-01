@@ -68,6 +68,8 @@ class Settings:
     max_stored_leagues: int = field(default_factory=lambda: int(os.getenv("MAX_STORED_LEAGUES", "100000")))
     # Most flagged players the server keeps across every profile.
     max_stored_flags: int = field(default_factory=lambda: int(os.getenv("MAX_STORED_FLAGS", "1000000")))
+    # Most saved Player finder searches the server keeps across every profile.
+    max_stored_searches: int = field(default_factory=lambda: int(os.getenv("MAX_STORED_SEARCHES", "200000")))
     # Making or removing a league (per client IP): a burst of this many, then one every
     # 1 / LEAGUE_CHANGES_PER_SECOND seconds. Default: 12, then 4 a minute.
     league_change_burst: int = field(default_factory=lambda: int(os.getenv("LEAGUE_CHANGE_BURST", "12")))

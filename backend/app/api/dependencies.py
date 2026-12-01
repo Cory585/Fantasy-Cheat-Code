@@ -501,11 +501,12 @@ def get_tier_service(
 
 
 _league_store = LeagueStore(settings.league_db_path, max_total=settings.max_stored_leagues,
-                            max_flags_total=settings.max_stored_flags)
+                            max_flags_total=settings.max_stored_flags,
+                            max_searches_total=settings.max_stored_searches)
 
 
 def get_league_store() -> LeagueStore:
-    """The leagues saved on each profile."""
+    """What's saved on each profile: leagues, flagged players, and saved searches."""
     return _league_store
 
 
