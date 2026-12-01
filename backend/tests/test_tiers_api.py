@@ -71,3 +71,25 @@ def test_week_tiers_keep_players_whose_final_score_isnt_collected_yet(pool):
     body = client.get("/tiers", params={"position": "RB", "horizon": "week", "week": 11}).json()
     points = {p["player_id"]: p["points"] for t in body["tiers"] for p in t["players"]}
     assert points["rb1"] == 25
+
+
+def test_week_tiers_show_each_players_game_and_its_environment(pool):
+    from app.services.game_environment import Forecast
+    from app.services.matchups import Game
+
+    data = MatchupData(
+        season=2026,
+        schedule={"KC": {11: Game(11, "DEN", True, False, total=44.5)},
+                  "DEN": {11: Game(11, "KC", False, False, total=44.5)}},
+        forecasts={"KC": {11: Forecast(False, 35.0, 21.0, 10.0, "2026-11-20T00:00:00+00:00")}},
+    )
+    app.dependency_overrides[get_matchups] = lambda: (data, {"season": 2026, "weeks": [11, 17]})
+    week = client.get("/tiers", params={"position": "RB", "horizon": "week", "week": 11}).json()
+    entries = {p["player_id"]: p for t in week["tiers"] for p in t["players"]}
+    kc = next(p for p in entries.values() if p["team"] == "KC")
+    assert (kc["opponent"], kc["home"]) == ("DEN", True)
+    assert kc["environment"]["total"] == 44.5
+    assert [b["label"] for b in kc["environment"]["badges"]] == ["Wind 21 mph"]
+    # Rest of season: no single game to show.
+    ros = client.get("/tiers", params={"position": "RB"}).json()
+    assert all(p["environment"] is None and p["opponent"] is None for t in ros["tiers"] for p in t["players"])

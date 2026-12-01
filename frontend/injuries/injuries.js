@@ -6,12 +6,15 @@
 // (?show=lineup&league=<id>&pos=WR&team=KC&week=10), so a view can be shared.
 
 (() => {
-  const { el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus, plural, TEAM_NAMES } = window.PlayerUI;
+  const {
+    el, loadPlayers, loadMeta, avatar, profileUrl, getJson, errorBlock, noteDataStatus, plural, formatWhen, TEAM_NAMES,
+  } = window.PlayerUI;
   const Store = window.LeagueStore;
   const Flags = window.Flags;
   const $ = (id) => document.getElementById(id);
   const els = {
     status: $("injury-status"),
+    freshness: $("injury-freshness"),
     show: $("injury-show"),
     pos: $("injury-pos"),
     team: $("injury-team"),
@@ -30,6 +33,7 @@
   const state = {
     players: new Map(),
     report: null,
+    meta: null, // /meta, for when the reports were collected
     leagues: [],
     league: null,
     show: "all",
@@ -192,6 +196,31 @@
     els.status.textContent = week == null
       ? "Showing the latest synced injury statuses. A weekly report appears once injuries are collected."
       : `Week ${week} injury report, ${state.report.season} season.`;
+    renderFreshness();
+  }
+
+  // When the reports were collected, which teams' latest report is from an earlier week (they
+  // file Wednesday to Friday, so early in the week many still show last week's), and a warning
+  // when the collection is more than 2 days old during the season (from /meta).
+  function renderFreshness() {
+    const report = state.meta?.data?.injury_report;
+    const when = report ? formatWhen(report.collected_at) : "";
+    if (!when) {
+      els.freshness.replaceChildren();
+      els.freshness.classList.remove("is-error");
+      return;
+    }
+    const parts = [`Reports collected ${when}.`];
+    // From the server, which leaves out teams on bye that week (they don't file).
+    const behind = report.behind || [];
+    if (report.latest_week != null && behind.length) {
+      parts.push(`${behind.join(", ")} ${behind.length === 1 ? "hasn't" : "haven't"} filed a week ${report.latest_week} report yet.`);
+    }
+    if (report.stale) {
+      parts.unshift("The injury report hasn't been collected in more than 2 days, so newer reports may be missing.");
+    }
+    els.freshness.textContent = parts.join(" ");
+    els.freshness.classList.toggle("is-error", !!report.stale);
   }
 
   function fill(list, entries, empty) {
@@ -349,6 +378,10 @@
     bind();
     renderControls();
     noteDataStatus();
+    loadMeta().then((meta) => {
+      state.meta = meta;
+      renderFreshness();
+    });
     loadAll();
   }
 

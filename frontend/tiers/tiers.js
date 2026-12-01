@@ -5,7 +5,7 @@
 // be shared, e.g. /tiers/?pos=RB&h=week&teams=10.
 
 (() => {
-  const { el, plural, profileUrl, getJson, loadMeta, errorBlock, noteDataStatus } = window.PlayerUI;
+  const { el, plural, profileUrl, getJson, loadMeta, errorBlock, noteDataStatus, matchupText, gameBadges } = window.PlayerUI;
   const $ = (id) => document.getElementById(id);
   const els = {
     position: $("tier-position"),
@@ -78,7 +78,9 @@
     }
     card.append(head);
 
-    const meta = [flex ? player.position : null, player.team, player.bye_week ? `bye ${player.bye_week}` : null]
+    // The week view names the game ("vs KC · O/U 51.5"); rest of season, the bye week.
+    const game = player.opponent ? matchupText(player.opponent, player.home, player.environment) : null;
+    const meta = [flex ? player.position : null, player.team, game || (player.bye_week ? `bye ${player.bye_week}` : null)]
       .filter(Boolean).join(" · ");
     const line = el("p", "tier-player-meta player-meta");
     line.append(el("span", null, meta));
@@ -89,6 +91,8 @@
     else if (player.injury_factor < 1) points.title = `${fmt(player.points)} projected, cut for injury status`;
     line.append(points);
     card.append(line);
+    const conditions = gameBadges(player.environment);
+    if (conditions) card.append(conditions);
 
     const actions = el("p", "tier-actions");
     const trade = el("a", null, "Trade");

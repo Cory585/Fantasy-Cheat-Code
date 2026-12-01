@@ -24,6 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import TypeVar
 
+from app.models.game_environment import GameEnvironment
 from app.models.player import Player, Position
 from app.models.tiers import Tier, TierList, TierPlayer
 from app.models.trade import LeagueSettings
@@ -97,6 +98,15 @@ def depth(position: Position | None, teams: int) -> int:
     return math.ceil(per_team * teams)
 
 
+@dataclass(frozen=True)
+class WeekMatchup:
+    """A player's game in the week view: who they play, and its weather and Vegas total."""
+
+    opponent: str
+    home: bool
+    environment: GameEnvironment | None
+
+
 @dataclass
 class _Scored:
     player: Player
@@ -120,12 +130,15 @@ class TierService:
 
     def tiers(self, position: Position | None, teams: int, week: int | None = None,
               max_players: int | None = None,
-              week_points: Callable[[Player], float | None] | None = None) -> TierList:
+              week_points: Callable[[Player], float | None] | None = None,
+              week_game: Callable[[Player], WeekMatchup | None] | None = None) -> TierList:
         """Tiers at `position` (None = flex: RB, WR, and TE by points over replacement),
         for the rest of the season, or for one week if `week` is given.
 
         `week_points` scores a player for that week (the API passes start/sit's projection,
-        which counts injuries, byes, and form); without it, the providers' raw projection."""
+        which counts injuries, byes, and form); without it, the providers' raw projection.
+        `week_game` gives a player's game that week (opponent, home, environment), shown on
+        each entry in the week view."""
         positions = FLEX_POSITIONS if position is None else (position,)
         scored = []
         for p in self._players:
@@ -157,10 +170,13 @@ class TierService:
             players = []
             for s in group:
                 rank += 1
+                game = week_game(s.player) if week is not None and week_game is not None else None
                 players.append(TierPlayer(
                     player_id=s.player.id, name=s.player.name, position=s.player.position, team=s.player.team,
                     bye_week=s.player.bye_week, injury_status=s.player.injury_status, rank=rank,
                     points=round(s.points, 1), value=round(s.value, 1), injury_factor=s.injury_factor,
+                    opponent=game.opponent if game else None, home=game.home if game else None,
+                    environment=game.environment if game else None,
                 ))
             tiers.append(Tier(tier=number, players=players, high=players[0].value, low=players[-1].value))
         for tier, following in zip(tiers, tiers[1:]):

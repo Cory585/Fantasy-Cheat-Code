@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.models.game_environment import GameEnvironment
 from app.models.player import Position
 
 
@@ -20,6 +21,10 @@ class TierPlayer(BaseModel):
                                      "times injury_factor")
     injury_factor: float = Field(1.0, description="Share of rest-of-season points kept for the injury status "
                                                   "(the trade analyzer's discount); 1 in the week view")
+    # The week view only: who they play, and the game's weather and Vegas total.
+    opponent: str | None = Field(default=None, description="The week's opponent (week view, with a schedule)")
+    home: bool | None = None
+    environment: GameEnvironment | None = None
 
 
 class Tier(BaseModel):

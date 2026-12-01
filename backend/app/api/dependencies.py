@@ -32,6 +32,7 @@ from app.services.draft import DraftPlanner
 from app.services.live_draft import LiveDrafts
 from app.services.player_profile import LocalPlayerData
 from app.services.profiles import ProfileService
+from app.services.freshness import Freshness, load_freshness
 from app.services.matchups import MatchupData, load_matchups
 from app.services.usage import UsageData
 from app.services.outlook import OutlookBuilder
@@ -92,6 +93,7 @@ class _Loaded:
     outlooks: dict[str, PlayerOutlook] = field(default_factory=dict)
     tags: dict[str, list[PlayerTag]] = field(default_factory=dict)
     injuries: InjuryReports | None = None
+    freshness: Freshness = field(default_factory=Freshness)
     as_of: calendar.WeekState | None = None  # where the season stood for the projections
     # The week state for one day, so it's worked out once a day, not on every request.
     state_cache: tuple[date, calendar.WeekState] | None = None
@@ -138,6 +140,10 @@ class ReloadingPlayerData:
         """Each week's injury report, and who is new on it."""
         data = self._loaded()
         return data.injuries or InjuryReports(_season(data.meta), {}, [])
+
+    def freshness(self) -> Freshness:
+        """When each collected dataset was last collected (empty without a database)."""
+        return self._loaded().freshness
 
     def matchups(self) -> tuple[MatchupData, dict]:
         """Weekly matchup data and the player cache's metadata (season, weeks, scoring)."""
@@ -247,7 +253,8 @@ class ReloadingPlayerData:
             log.warning("No player cache at %s; using sample data. Run `python -m app.data.sync`.", self._cache_path)
             return _Loaded(versions, None, {}, MatchupData(), adp, repo=InMemoryPlayerRepository(SAMPLE_PLAYERS))
         meta = self._load_meta()
-        data = self._derive(_Loaded(versions, players, meta, self._load_matchups(meta), adp))
+        data = self._derive(_Loaded(versions, players, meta, self._load_matchups(meta), adp,
+                                    freshness=self._load_freshness(meta)))
         log.info("Loaded %d players (%d with schedule/form outlooks) for week %d",
                  len(players), len(data.outlooks), data.as_of.week)
         return data
@@ -277,6 +284,19 @@ class ReloadingPlayerData:
         except (sqlite3.Error, KeyError, ValueError) as error:
             log.error("Couldn't load matchups from %s: %s", self._db_paths[0], error)
             return MatchupData()
+
+    def _load_freshness(self, meta: dict) -> Freshness:
+        if not self._db_paths or not self._db_paths[0].exists():
+            return Freshness()
+        try:
+            conn = sqlite3.connect(f"file:{self._db_paths[0]}?mode=ro", uri=True)
+            try:
+                return load_freshness(conn, _season(meta))
+            finally:
+                conn.close()
+        except sqlite3.Error as error:
+            log.error("Couldn't read data freshness from %s: %s", self._db_paths[0], error)
+            return Freshness()
 
     def _build_tags(self, players, meta: dict) -> dict[str, list[PlayerTag]]:
         if not self._db_paths or not self._db_paths[0].exists() or "season" not in meta:
@@ -395,6 +415,11 @@ def get_stat_tags() -> tuple[dict[str, list[PlayerTag]], int | None]:
 def get_injury_reports() -> InjuryReports:
     """Each week's injury report (only synced injury statuses without a collected database)."""
     return _data.injuries()
+
+
+def get_freshness() -> Freshness:
+    """When each collected dataset was last collected (empty without a collected database)."""
+    return _data.freshness()
 
 
 def get_matchups() -> tuple[MatchupData, dict]:

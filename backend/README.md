@@ -349,6 +349,28 @@ score (for defenses, scored from the team's stat line).
 Errors: `422 invalid_start_sit` (players can't share the spot, duplicates, too many starts),
 `422 invalid_week`, `404 player_not_found`.
 
+### Game environment: weather, domes, and Vegas totals
+
+A game's `environment` has its Vegas over/under (`total`), its `badges`, and when the forecast
+was made (`forecast_at`). It's under each player's `matchup` in `/start-sit` and
+`/start-sit/lineup`, and on each week-view `/tiers` entry itself, next to `opponent` and
+`home`. Forecasts come from `python -m app.data.collect --datasets weather` (`game_weather`,
+Open-Meteo, averaged over the three hours from kickoff), matched to the schedule by ESPN's game
+id; the roof and lines come from the schedule. Games already played show no forecast. The thresholds are in
+`app/services/game_environment.py`:
+
+| Badge | When | Why it matters |
+|---|---|---|
+| Wind *N* mph | wind of 15 mph or more | cuts passing and kicking |
+| Rain *N*% | a 50%+ chance of precipitation above 32°F | wet balls: more fumbles, fewer deep passes |
+| Snow *N*% | a 50%+ chance of precipitation at 32°F or below | slows passing and kicking |
+| Dome | `roof` is `dome` or `closed`, or (with no roof known) ESPN says the venue is indoors; a roof left `open` is outdoors | weather doesn't matter (no other badge) |
+
+Outdoor games without a forecast get no badges. `GET /start-sit/environment?week=11` lists the
+week's games once each: `by_total` (highest over/under first) and `weather` (games with a wind,
+rain, or snow badge, worst first: more badges, snow counting double, then the stronger wind),
+each with the favorite and spread. Without a collected database both lists are empty.
+
 ### Kicker and defense models
 
 Kicker and DST scoring depends on the game more than the player, so each has a matchup model:
@@ -580,6 +602,26 @@ that week).
 
 The **Injury report** page (`/injuries/`) splits it into New this week and Still on the report,
 filtered by team, position, week, your lineup (any of your leagues), or your flagged players.
+It also says when the reports were collected, which teams haven't filed the latest week yet,
+and warns when the collection is stale (see Data freshness).
+
+## Data freshness
+
+`GET /meta` includes `data`, built by `app/services/freshness.py` from the collected database:
+
+- `datasets`: when each dataset was last collected (`collection_runs`), with a plain label:
+  this season's run for datasets collected per season, so backfilling an older season doesn't
+  make them look fresh.
+- `weather_at`: when the newest game-time forecast was made (`game_weather.fetched_at`).
+- `injury_report`: when the reports were collected, the latest week, each team's latest week
+  (`teams`), `behind` (teams playing in the latest week whose report for it isn't in; teams on
+  bye don't file), and `stale`, true when the reports were *collected* more than 2 days ago
+  (`INJURY_STALE_DAYS`) while the season is under way. nflverse doesn't publish when a team
+  filed, so the report's week stands in for it.
+
+Every page lists these under its title in a **Data** disclosure (with the sync time for
+projections), and calls out anything out of date. Without a collected database the lists are
+empty and only the sync is shown.
 
 ## Player tags
 
