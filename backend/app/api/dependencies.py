@@ -470,12 +470,20 @@ def get_usage_data(data: tuple[MatchupData, dict] = Depends(get_matchups)) -> Us
                      ScoringFormat(meta.get("scoring", settings.default_scoring)))
 
 
-def get_trade_analyzer(
+def get_valuation(
     repo: PlayerRepository = Depends(get_player_repository),
     outlooks: dict[str, PlayerOutlook] = Depends(get_outlooks),
+) -> ValuationService:
+    """Rest-of-season values, as the trade analyzer, tier lists, and comparisons use them."""
+    return ValuationService(repo, outlooks)
+
+
+def get_trade_analyzer(
+    repo: PlayerRepository = Depends(get_player_repository),
+    valuation: ValuationService = Depends(get_valuation),
     data: tuple[MatchupData, dict] = Depends(get_matchups),
 ) -> TradeAnalyzer:
-    return TradeAnalyzer(repo, ValuationService(repo, outlooks), scoring=_scoring(data[1]))
+    return TradeAnalyzer(repo, valuation, scoring=_scoring(data[1]))
 
 
 def _scoring(meta: dict) -> ScoringFormat | None:
@@ -488,9 +496,9 @@ def _scoring(meta: dict) -> ScoringFormat | None:
 
 def get_tier_service(
     repo: PlayerRepository = Depends(get_player_repository),
-    outlooks: dict[str, PlayerOutlook] = Depends(get_outlooks),
+    valuation: ValuationService = Depends(get_valuation),
 ) -> TierService:
-    return TierService(repo.list(), ValuationService(repo, outlooks))
+    return TierService(repo.list(), valuation)
 
 
 _league_store = LeagueStore(settings.league_db_path, max_total=settings.max_stored_leagues,

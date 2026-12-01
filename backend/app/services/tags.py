@@ -417,17 +417,23 @@ def status_tags(player: Player, outlook: PlayerOutlook | None, current_week: int
     return tags
 
 
+def player_tags(player: Player, stat_tags: dict[str, list[PlayerTag]], outlook: PlayerOutlook | None,
+                current_week: int | None) -> list[PlayerTag]:
+    """One player's tags, stat-based plus status, in catalog order (as /tags lists them)."""
+    found = [t for t in stat_tags.get(player.id, []) if player.position in BY_KEY[t.key].positions]
+    found += status_tags(player, outlook, current_week)
+    return sorted(found, key=lambda t: ORDER[t.key])
+
+
 def tag_index(players: list[Player], stat_tags: dict[str, list[PlayerTag]], outlooks: dict[str, PlayerOutlook],
               current_week: int | None, season: int | None) -> TagIndex:
     """Every player's tags (stat-based plus status), and the catalog with how many have each."""
     by_player: dict[str, list[PlayerTag]] = {}
     counts: dict[str, int] = defaultdict(int)
     for player in players:
-        found = [t for t in stat_tags.get(player.id, []) if player.position in BY_KEY[t.key].positions]
-        found += status_tags(player, outlooks.get(player.id), current_week)
+        found = player_tags(player, stat_tags, outlooks.get(player.id), current_week)
         if not found:
             continue
-        found.sort(key=lambda t: ORDER[t.key])
         by_player[player.id] = found
         for tag in found:
             counts[tag.key] += 1
