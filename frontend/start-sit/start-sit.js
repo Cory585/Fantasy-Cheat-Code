@@ -270,13 +270,15 @@
       detail: `${confidence.label}: ${last} outscores ${next} in ${pct}% of simulated weeks.`,
       columns: [{
         title: `Week ${a.week}, ${SLOT_NAMES[a.slot] || a.slot} spot: expected points`,
+        // "start" goes with the points, so a long name is cut without losing it.
         rows: a.players.map((pw) => ({
-          label: `${pw.player.name}${pw.recommended ? " (start)" : ""}`,
+          label: pw.player.name,
           pos: pw.player.position,
-          value: pw.status === "bye" ? "Bye" : fmt(pw.projection),
+          value: `${pw.recommended ? "Start · " : ""}${pw.status === "bye" ? "Bye" : fmt(pw.projection)}`,
         })),
       }],
-      reasons: (top.reasons || []).filter((r) => r.effect !== "neutral"),
+      // The same reasons the page lists for the pick; neutral ones get a plain bullet.
+      reasons: (top.reasons || []).map((r) => ({ text: r.text, effect: r.effect === "neutral" ? null : r.effect })),
       filename: "start-sit",
       link: location.href,
     };
@@ -507,20 +509,26 @@
   // reopens it for this profile (leagues are private to it), so the card carries the content.
   function lineupCard(a, name) {
     const starters = a.lineup.filter((s) => s.starter);
+    const row = (s) => ({
+      label: `${s.slot === "SUPERFLEX" ? "SFLEX" : s.slot}  ${s.starter.player.name}`,
+      pos: s.starter.player.position,
+      value: s.starter.status === "bye" ? "Bye" : fmt(s.starter.projection),
+    });
+    // Every starter has to fit: a big lineup takes both columns and leaves the bench off.
+    const half = Math.ceil(starters.length / 2);
+    const columns = starters.length > 8
+      ? [{ title: "Starters", rows: starters.slice(0, half).map(row) },
+        { title: "Starters, continued", rows: starters.slice(half).map(row) }]
+      : [{ title: "Starters", rows: starters.map(row) },
+        { title: "Bench", rows: a.bench.slice(0, 8).map((pw) => ({
+          label: pw.player.name, pos: pw.player.position, value: pw.status === "bye" ? "Bye" : fmt(pw.projection),
+        })) }];
     return {
       headline: `${name}: week ${a.week} lineup`,
       detail: `Projected ${fmt(a.projected_total)} points from ${starters.length} starters.`,
-      columns: [
-        { title: "Starters", rows: starters.map((s) => ({
-          label: `${s.slot === "SUPERFLEX" ? "SFLEX" : s.slot}  ${s.starter.player.name}`,
-          pos: s.starter.player.position,
-          value: s.starter.status === "bye" ? "Bye" : fmt(s.starter.projection),
-        })) },
-        { title: "Bench", rows: a.bench.slice(0, 8).map((pw) => ({
-          label: pw.player.name, pos: pw.player.position, value: pw.status === "bye" ? "Bye" : fmt(pw.projection),
-        })) },
-      ],
-      reasons: a.close_calls.slice(0, 3).map((index) => {
+      columns,
+      // One closest call leaves room for the whole lineup.
+      reasons: a.close_calls.slice(0, 1).map((index) => {
         const spot = a.lineup[index];
         return { text: `Closest call, ${spot.slot}: ${spot.starter.player.name} over ${spot.alternative.player.name} `
           + `(${Math.round(spot.probability * 100)}%)`, effect: null };

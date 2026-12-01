@@ -87,7 +87,7 @@ window.ShareCard = (() => {
     });
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   }
-  const textOn = (hex) => ((1.05) / (luminance(hex) + 0.05) >= (luminance(hex) + 0.05) / 0.0605 ? "#ffffff" : "#101a15");
+  const textOn = (hex) => ((1.05) / (luminance(hex) + 0.05) >= (luminance(hex) + 0.05) / 0.0589 ? "#ffffff" : "#101a15");
 
   function pill(ctx, x, y, text, color, c) {
     ctx.font = `600 18px ${DISPLAY}`;
@@ -133,7 +133,7 @@ window.ShareCard = (() => {
       y += 30;
     }
 
-    // Columns of players. Rows shrink to fit, so a 9-player lineup still fits the card.
+    // Columns of players. Rows shrink to fit; past that, a column ends in "+N more".
     const footerTop = H - 76;
     const reasons = (card.reasons || []).slice(0, 3);
     const reasonsHeight = reasons.length ? reasons.length * 34 + 16 : 0;
@@ -143,7 +143,7 @@ window.ShareCard = (() => {
     const top = y + 8;
     const space = footerTop - reasonsHeight - top - 40;
     const most = Math.max(1, ...columns.map((col) => col.rows.length));
-    const rowH = Math.max(30, Math.min(48, space / most));
+    const rowH = Math.max(26, Math.min(48, space / most));
     // Rows that fit; a column with more keeps its last line for "+N more".
     const fits = Math.max(1, Math.floor(space / rowH));
     let columnsBottom = top + 36;

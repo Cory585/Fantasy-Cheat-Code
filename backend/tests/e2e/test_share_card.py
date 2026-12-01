@@ -17,8 +17,6 @@ def test_trade_share_card_previews_and_closes(page):
     page.goto("/#a=rb1&b=wr2,rb3")
     preview = open_card(page, ".verdict")
     assert preview.get_attribute("src").startswith("data:image/png;base64,")
-    expect(preview).to_have_attribute("alt", page.locator(".verdict h2").inner_text(), ignore_case=False) \
-        if False else None  # the alt starts with "Share card:"
     assert preview.get_attribute("alt").startswith("Share card: ")
     # The drawn card is the full 1200x630 size.
     size = page.evaluate("""() => { const img = document.querySelector('.verdict .share-card-preview');
@@ -44,8 +42,10 @@ def test_copy_link_reopens_the_same_trade(page):
 def test_names_are_drawn_as_text_not_markup(page):
     page.goto("/#a=666&b=wr2")
     open_card(page, ".verdict")
+    # The name is drawn on the canvas as text: nothing in it ran or became an element.
     assert not page.evaluate("window.__pwned")
-    assert XSS_NAME  # the card drew the raw name on a canvas, so nothing ran
+    assert page.locator('img[src="x"]').count() == 0
+    assert XSS_NAME.startswith("<img")
     assert not page.problems.errors
 
 
