@@ -111,3 +111,38 @@ def test_compare_fits_a_phone(page):
     page.goto("/compare/?p=wr1&p=wr2&p=wr3")
     expect(page.locator(".compare-table")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_charts_say_what_they_show_and_the_change_is_announced(page):
+    page.goto("/compare/?p=wr1&p=wr2")
+    first = page.locator(".compare-measure").first.locator(".weekly-chart").first
+    expect(first).to_have_attribute("aria-label", re.compile(r"^Sample WR One, snap share by week: "))
+    expect(page.locator("#compare-status")).to_have_text("Comparing Sample WR One, Sample WR Two.")
+
+
+def test_removing_a_player_returns_focus_to_the_search(page):
+    page.goto("/compare/?p=wr1&p=wr2&p=wr3")
+    expect(page.locator(".compare-table thead th")).to_have_count(3)
+    page.locator("#compare-chosen .btn-remove").first.click()
+    expect(page.locator("#compare-search")).to_be_focused()
+    expect(page.locator(".compare-table thead th")).to_have_count(2)
+
+
+def test_compare_links_from_tiers_and_the_finder(page):
+    page.goto("/tiers/?pos=WR&h=ros")
+    link = page.locator(".tier-actions a", has_text="Compare").first
+    expect(link).to_have_attribute("href", re.compile(r"^/compare/\?p=wr\d$"))
+    page.goto("/finder/?pos=WR")
+    expect(page.locator(".finder-compare").first).to_have_attribute("href", re.compile(r"^/compare/\?p="))
+
+
+def test_long_seasons_keep_their_chart_text_readable(page):
+    long = [UsageWeek(week=w, status="played", snap_pct=0.5, target_share=0.2, points=10.0) for w in range(1, 18)]
+    FakeUsage.WEEKS["wr3"] = long
+    try:
+        page.goto("/compare/?p=wr3&p=wr1")
+        label = page.locator(".compare-measure").first.locator(".weekly-chart").first.locator(".weekly-week").first
+        expect(label).to_be_visible()
+        assert label.evaluate("e => e.getBoundingClientRect().height") >= 8  # px on screen, not viewBox units
+    finally:
+        del FakeUsage.WEEKS["wr3"]

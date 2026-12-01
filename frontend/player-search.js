@@ -223,23 +223,29 @@ window.PlayerUI = (() => {
   // ---------- Weekly charts ----------
 
   /**
-   * A bar per week, from /players/{id}/usage `weeks`. Weeks the player missed or his team was
+   * A bar per week, from /players/{id}/usage `weeks`. Weeks without a game for the player or
    * on bye are gaps marked "Out" or "Bye", never zero bars, and a week with no number (say,
    * no snap counts yet) is a gap marked "–".
-   *   title    what's charted, e.g. "Snap share"
+   *   title    the caption, e.g. "Snap share" (or a player's name, under a measure's heading)
+   *   label    what screen readers hear it as (default: title), e.g. "Jahmyr Gibbs, snap share"
    *   value    (week) => number or null
    *   format   (number) => text, e.g. 72%
    *   max      the top of the scale (default: the highest value), so charts can share one
    * Returns a <figure>, with the values in its label for screen readers.
    */
-  function weeklyChart({ weeks, title, value, format = (v) => String(v), max = null }) {
+  function weeklyChart({ weeks, title, label = title, value, format = (v) => String(v), max = null }) {
     const values = weeks.map((w) => (w.status === "played" ? value(w) : null));
     const top = max ?? Math.max(...values.filter((v) => v != null), 0);
     const barWidth = 22;
     const gap = 6;
-    const height = 120;
-    const headroom = 16;
-    const footer = 30;
+    // Drawn in viewBox units and scaled to fit, so a long season would shrink its text: the
+    // chart grows taller and its text larger with the weeks, keeping both readable.
+    const scale = Math.max(1, weeks.length / 8);
+    const height = 120 * scale;
+    const headroom = 16 * scale;
+    const footer = 30 * scale;
+    const weekSize = 9 * scale;
+    const gapSize = 8 * scale;
     const width = Math.max(weeks.length * (barWidth + gap), barWidth + gap);
     const describe = (w, v) => {
       if (w.status === "bye") return `week ${w.week} bye`;
@@ -248,7 +254,7 @@ window.PlayerUI = (() => {
     };
     const chart = svg("svg", {
       viewBox: `0 0 ${width} ${height}`, class: "weekly-chart", role: "img",
-      "aria-label": `${title} by week: ${weeks.map((w, i) => describe(w, values[i])).join(", ")}`,
+      "aria-label": `${label} by week: ${weeks.map((w, i) => describe(w, values[i])).join(", ")}`,
     });
     chart.style.maxWidth = `${width * 1.6}px`;
     const base = height - footer;
@@ -264,9 +270,13 @@ window.PlayerUI = (() => {
         group.append(svg("rect", { x, y: base - barHeight, width: barWidth, height: barHeight, rx: 2 }));
       } else {
         const mark = w.status === "bye" ? "Bye" : w.status === "missed" ? "Out" : "–";
-        group.append(svg("text", { x: center, y: base - 4, "text-anchor": "middle", class: "weekly-gap" }, mark));
+        group.append(svg("text", {
+          x: center, y: base - 4 * scale, "text-anchor": "middle", class: "weekly-gap", "font-size": gapSize,
+        }, mark));
       }
-      group.append(svg("text", { x: center, y: base + 14, "text-anchor": "middle", class: "weekly-week" }, String(w.week)));
+      group.append(svg("text", {
+        x: center, y: base + 14 * scale, "text-anchor": "middle", class: "weekly-week", "font-size": weekSize,
+      }, String(w.week)));
       chart.append(group);
     });
     const figure = el("figure", "weekly-figure");

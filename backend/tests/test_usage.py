@@ -1,4 +1,4 @@
-"""A player's usage by week: shares of his team's totals, missed games and byes, callouts."""
+"""A player's usage by week: shares of the team's totals, missed games and byes, callouts."""
 
 import json
 

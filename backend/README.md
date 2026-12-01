@@ -671,17 +671,19 @@ by week, from the collected database (`app/services/usage.py`, read per request 
 
 | Field | From | Notes |
 |---|---|---|
-| `snap_pct` | `snap_counts` (by `pfr_id`) | Share of the offense's snaps |
+| `snap_pct` | `snap_counts` (by `pfr_id`, regular season only) | Share of the offense's snaps |
 | `targets`, `target_share` | `player_week_stats` (by `gsis_id`) | Share of the team's targets that same game (summed over the team's players) |
 | `carries`, `carry_share` | `player_week_stats` | Share of the team's carries that same game |
 | `air_yards`, `red_zone_targets`, `red_zone_carries` | `player_game_usage` (play-by-play) | Null where play-by-play isn't collected yet |
 | `points` | `player_week_stats` | In the synced scoring |
 
-Each week is `played`, `missed` (the team played without the player), or `bye` (the team
-didn't play), from the schedule; weeks not yet played aren't listed. `callouts` name rising
-snaps by the Snaps rising tag's own rule (`tags.snaps_rising`: the last 3 games 15+ points above
-earlier, at 50%+), so the chart and the tag agree, plus runs of 3 or more games of rising snap
-share. `available` is false without collected data, and always for kickers and defenses.
+Each week is `played` (a stat line or a snap count: a week on the field without a stat, like a
+blocking tight end's, still counts, at 0 points), `missed` (the team played and the player has
+neither: out, inactive, or between teams), or `bye` (the team didn't play), from the schedule;
+weeks not yet played aren't listed. `callouts` name rising snaps by the Snaps rising tag's own
+rule (`tags.snaps_rising`: the last 3 games 15+ points above earlier, at 50%+) on the same snap
+series the tag reads (`tags.snap_share_rows`), so the chart and the tag agree, plus runs of 3 or
+more games of rising snap share that add up to that gain. `available` is false without collected data, and always for kickers and defenses.
 Charts draw missed games and byes as labelled gaps, never zero bars.
 
 ### Comparing players
@@ -691,7 +693,9 @@ players side by side, each row from what the rest of the site already computes: 
 value (`ValuationService`, as trade values use it), points per game for the season and the last 4
 games played and red-zone touches (from usage), the remaining schedule's rank (outlooks), tags
 (`tags.player_tags`, as `/tags` lists them), injury status, and usage by week. `leaders` names the
-best player in each row (ties share it; a row everyone ties has none). Duplicate ids count once.
+best player in each row (ties share it; a row needs two values, and one everyone ties has
+none); schedule ranks and red-zone touches only compare players at the same position.
+Duplicate ids count once.
 Errors: `422 too_many_players` (a fifth), `422 too_few_players` (fewer than 2 different players),
 `404 player_not_found`.
 

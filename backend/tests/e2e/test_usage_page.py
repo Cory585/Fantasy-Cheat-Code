@@ -73,3 +73,12 @@ def test_usage_fits_a_phone(page):
     page.goto("/player/?id=9221")
     expect(page.locator("#usage-section")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth") <= 375
+
+
+def test_a_failed_usage_request_leaves_the_rest_of_the_profile(page):
+    app.dependency_overrides[get_usage_data] = lambda: FakeUsage()
+    page.route("**/players/9221/usage", lambda route: route.fulfill(status=503, json={"detail": "down"}))
+    page.goto("/player/?id=9221")
+    expect(page.locator("#profile-name")).to_have_text("Jahmyr Gibbs")
+    page.wait_for_load_state("networkidle")
+    expect(page.locator("#usage-section")).to_be_hidden()

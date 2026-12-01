@@ -2097,23 +2097,19 @@ main {
 .weekly-figure { margin: 0; min-width: 0; }
 .weekly-figure figcaption { margin-bottom: 0.25rem; font-weight: 600; font-size: 0.9375rem; }
 .weekly-latest { color: var(--muted); font-weight: 400; }
-.weekly-chart { display: block; width: 100%; height: auto; overflow: visible; }
-.weekly-chart .baseline { stroke: var(--line); stroke-width: 1; }
-.weekly-chart rect { fill: var(--turf); }
-.weekly-chart .weekly-bar:hover rect { fill: var(--turf-dark); }
-.weekly-chart .weekly-week { fill: var(--muted); font-size: 9px; }
-.weekly-chart .weekly-gap { fill: var(--muted); font-size: 8px; }
-:root[data-theme="dark"] .weekly-chart rect { fill: var(--good); }
+/* Bars, baseline, and colors as the season charts below (.season-chart). Label sizes are set on
+   each label, scaled with the number of weeks (see weeklyChart). */
+.weekly-chart .weekly-week, .weekly-chart .weekly-gap { fill: var(--muted); }
 .usage-callouts { margin: 0.5rem 0 0; padding-left: 1.125rem; }
 .usage-callouts li { margin: 0.125rem 0; font-weight: 600; }
 
-.season-chart { display: block; width: 100%; height: auto; overflow: visible; }
-.season-chart .baseline { stroke: var(--line); stroke-width: 1; }
-.season-chart rect { fill: var(--turf); }
-.season-chart .season-bar:hover rect { fill: var(--turf-dark); }
+.season-chart, .weekly-chart { display: block; width: 100%; height: auto; overflow: visible; }
+.season-chart .baseline, .weekly-chart .baseline { stroke: var(--line); stroke-width: 1; }
+.season-chart rect, .weekly-chart rect { fill: var(--turf); }
+.season-chart .season-bar:hover rect, .weekly-chart .weekly-bar:hover rect { fill: var(--turf-dark); }
 .season-chart .bar-value { fill: var(--ink); font-size: 11px; font-weight: 600; }
 .season-chart .bar-year { fill: var(--muted); font-size: 11px; }
-:root[data-theme="dark"] .season-chart rect { fill: var(--good); }
+:root[data-theme="dark"] .season-chart rect, :root[data-theme="dark"] .weekly-chart rect { fill: var(--good); }
 
 .stat-table-wrap {
   overflow-x: auto;

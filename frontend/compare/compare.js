@@ -7,7 +7,7 @@
 
 (() => {
   const {
-    el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus, createSearch, weeklyChart, percent,
+    el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus, createSearch, weeklyChart, percent, plural,
   } = window.PlayerUI;
   const $ = (id) => document.getElementById(id);
   const els = {
@@ -15,6 +15,7 @@
     results: $("compare-results"),
     chosen: $("compare-chosen"),
     error: $("compare-error"),
+    status: $("compare-status"),
     result: $("compare-result"),
     table: $("compare-table"),
     charts: $("compare-charts"),
@@ -23,7 +24,7 @@
   const MAX = 4; // as app/models/compare.py
   const ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 
-  const state = { players: new Map(), catalog: new Map(), chosen: [], comparison: null };
+  const state = { players: new Map(), catalog: new Map(), chosen: [], loaded: false };
   let requestId = 0;
 
   // ---------- URL ----------
@@ -47,6 +48,10 @@
   // ---------- Choosing ----------
 
   function renderChosen() {
+    if (!state.loaded) {
+      els.chosen.replaceChildren(el("li", "result-empty", state.chosen.length ? "Loading players…" : ""));
+      return;
+    }
     const chosen = state.chosen.filter((id) => state.players.has(id));
     if (!chosen.length) {
       els.chosen.replaceChildren(el("li", "roster-empty", "No players yet. Search above to add the first one."));
@@ -95,8 +100,8 @@
     const id = ++requestId;
     const ids = state.chosen.filter((x) => state.players.has(x));
     if (ids.length < MIN) {
-      state.comparison = null;
       els.result.hidden = true;
+      els.status.textContent = ids.length ? "Add another player to compare." : "";
       return;
     }
     els.result.hidden = false;
@@ -115,9 +120,10 @@
     }
     if (id !== requestId) return;
     els.result.setAttribute("aria-busy", "false");
-    state.comparison = comparison;
     renderTable(comparison);
     renderCharts(comparison);
+    // The result isn't a live region; one line says it changed.
+    els.status.textContent = `Comparing ${comparison.players.map((p) => p.player.name).join(", ")}.`;
   }
 
   const fmt = (n) => (n == null ? "–" : Number(n).toFixed(1));
@@ -125,11 +131,12 @@
   // Rows of the table: label, what to show for a player, and the `leaders` key that marks the best.
   const ROWS = [
     ["Rest-of-season projection", (p) => `${fmt(p.ros_projection)} pts`, "ros_projection"],
-    ["Points per game, season", (p) => (p.ppg_season == null ? "–" : `${fmt(p.ppg_season)} (${p.games} games)`), "ppg_season"],
+    ["Points per game, season", (p) => (p.ppg_season == null ? "–" : `${fmt(p.ppg_season)} (${plural(p.games, "game")})`), "ppg_season"],
     ["Points per game, last 4", (p) => fmt(p.ppg_recent), "ppg_recent"],
     ["Red-zone touches", (p) => (p.red_zone_touches == null ? "–" : String(p.red_zone_touches)), "red_zone_touches"],
     ["Remaining schedule", (p) => (p.schedule_rank == null ? "–"
-      : `${p.schedule_label ? `${p.schedule_label[0].toUpperCase()}${p.schedule_label.slice(1)}, ` : ""}#${p.schedule_rank} of ${p.schedule_teams}`),
+      : `${p.schedule_label ? `${p.schedule_label[0].toUpperCase()}${p.schedule_label.slice(1)}, ` : ""}`
+        + `#${p.schedule_rank} of ${p.schedule_teams} at ${p.player.position}`),
     "schedule"],
     ["Injury status", (p) => p.player.injury_status || "Healthy", null],
   ];
@@ -190,9 +197,10 @@
     return list;
   }
 
-  // One row per measure, a chart per player, all on the same scale for that measure.
+  // One row per measure, a chart per player, all on the same scale for that measure (a fixed
+  // top, or the highest value among them).
   const MEASURES = [
-    ["Snap share", (w) => w.snap_pct, percent, () => 1],
+    ["Snap share", (w) => w.snap_pct, percent, 1],
     ["Target share", (w) => w.target_share, percent, null],
     ["Carry share", (w) => w.carry_share, percent, null],
     ["Fantasy points", (w) => w.points, (v) => v.toFixed(1), null],
@@ -209,7 +217,7 @@
       const all = withUsage.flatMap((p) => p.usage.weeks.filter((w) => w.status === "played").map(value))
         .filter((v) => v != null);
       if (!all.some((v) => v > 0)) continue; // nobody has any (say, carry share for receivers)
-      const max = fixedMax ? fixedMax() : Math.max(...all);
+      const max = fixedMax ?? Math.max(...all);
       const group = el("section", "compare-measure");
       group.setAttribute("aria-label", title);
       group.append(el("h3", null, title));
@@ -221,7 +229,9 @@
           grid.append(empty);
           continue;
         }
-        grid.append(weeklyChart({ weeks: p.usage.weeks, title: p.player.name, value, format, max }));
+        grid.append(weeklyChart({
+          weeks: p.usage.weeks, title: p.player.name, label: `${p.player.name}, ${title.toLowerCase()}`, value, format, max,
+        }));
       }
       group.append(grid);
       sections.push(group);
@@ -252,6 +262,7 @@
       els.chosen.replaceChildren(errorBlock(error, init, { tag: "li" }));
       return;
     }
+    state.loaded = true;
     els.search.disabled = false;
     els.search.placeholder = "Search name, team, position, or college";
     state.chosen = state.chosen.filter((id) => state.players.has(id));
