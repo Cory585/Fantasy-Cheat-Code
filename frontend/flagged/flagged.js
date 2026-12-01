@@ -11,6 +11,7 @@
   const { el, loadPlayers, avatar, profileUrl, getJson, errorBlock, noteDataStatus, createSearch, plural } = window.PlayerUI;
   const Flags = window.Flags;
   const Store = window.LeagueStore;
+  const Saved = window.SavedSearches;
   const $ = (id) => document.getElementById(id);
   const els = {
     status: $("flagged-status"),
@@ -337,6 +338,13 @@
     state.playerTags = index.players;
     state.selected = state.selected.filter((k) => state.byKey.has(k));
     state.loaded = true;
+    // The profile's saved finder searches, to reopen from here (they're edited in the finder).
+    Saved.panel({
+      container: $("saved-searches"),
+      players: () => state.players,
+      playerTags: () => state.playerTags,
+      tagLabels: () => new Map(state.catalog.map((t) => [t.key, t.label])),
+    });
     els.search.disabled = false;
     els.search.placeholder = "Search name, team, position, or college";
     els.status.textContent = SAVED_NOTE;
