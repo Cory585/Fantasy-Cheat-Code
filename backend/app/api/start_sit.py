@@ -6,6 +6,7 @@ from app.api.dependencies import get_player_repository, get_start_sit_advisor
 from app.api.errors import ApiError
 from app.api.players import PLAYER_ID_PATTERN
 from app.data.repository import PlayerRepository
+from app.models.game_environment import WeekEnvironment
 from app.models.start_sit import (
     MAX_COMPARE,
     MIN_COMPARE,
@@ -14,6 +15,7 @@ from app.models.start_sit import (
     LineupSlot,
     StartSitAnalysis,
 )
+from app.services.game_environment import week_environment
 from app.services.start_sit import StartSitAdvisor, StartSitError
 
 router = APIRouter(prefix="/start-sit", tags=["start-sit"])
@@ -45,6 +47,20 @@ def start_sit(
         return advisor.compare(players, week=week, slot=slot, starts=starts)
     except StartSitError as error:
         raise ApiError(422, error.code, str(error)) from None
+
+
+@router.get("/environment", response_model=WeekEnvironment)
+def game_environment(
+    week: int | None = Query(None, ge=1, le=18, description="Default: the current week"),
+    advisor: StartSitAdvisor = Depends(get_start_sit_advisor),
+) -> WeekEnvironment:
+    """The week's games by Vegas total (highest first) and the ones with wind, rain, or snow
+    past the thresholds (worst first). Empty without a collected database."""
+    try:
+        checked = advisor.check_week(week)
+    except StartSitError as error:
+        raise ApiError(422, error.code, str(error)) from None
+    return week_environment(advisor.matchups, checked)
 
 
 @router.post("/lineup", response_model=LineupAnalysis)

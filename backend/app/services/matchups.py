@@ -1,5 +1,6 @@
-"""Week-by-week matchup data for start/sit: each team's opponent and Vegas lines by week,
-how much each defense allows to each position, and every player's weekly points this season.
+"""Week-by-week matchup data for start/sit: each team's opponent, Vegas lines, roof, and
+game-time forecast by week, how much each defense allows to each position, and every player's
+weekly points this season.
 
 Built from the collected database (`python -m app.data.collect`). Without it, start/sit
 falls back to provider projections only.
@@ -11,8 +12,10 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from app.models.game_environment import GameEnvironment
 from app.models.player import Player, Position
 from app.models.trade import ScoringFormat
+from app.services.game_environment import Forecast, environment
 from app.services.outlook import OutlookBuilder
 from app.services.special_teams import ModelEstimate, TeamModels, load_team_models
 
@@ -30,6 +33,8 @@ class Game:
     # Points the team is favored by (negative = underdog).
     favored_by: float | None = None
     gameday: str | None = None  # ISO date, e.g. "2026-11-15"
+    total: float | None = None  # the Vegas over/under
+    roof: str | None = None  # nflverse: dome, closed, open, or outdoors
 
 
 @dataclass
@@ -44,6 +49,8 @@ class MatchupData:
     gsis_by_espn: dict[int, str] = field(default_factory=dict)
     # Kicker and DST model predictions and actual DST points (see app/services/special_teams.py).
     team_models: TeamModels = field(default_factory=TeamModels)
+    # team -> week -> game-time forecast, for upcoming games (see app/data/sources/weather.py).
+    forecasts: dict[str, dict[int, Forecast]] = field(default_factory=dict)
 
     @property
     def available(self) -> bool:
@@ -51,6 +58,16 @@ class MatchupData:
 
     def game(self, team: str, week: int) -> Game | None:
         return self.schedule.get(team, {}).get(week)
+
+    def forecast(self, team: str, week: int) -> Forecast | None:
+        return self.forecasts.get(team, {}).get(week)
+
+    def environment(self, team: str, week: int) -> GameEnvironment | None:
+        """The team's game that week as badges and a Vegas total (None on a bye)."""
+        game = self.game(team, week)
+        if game is None:
+            return None
+        return environment(self.forecast(team, week), game.roof, game.total)
 
     def has_schedule(self, team: str) -> bool:
         return team in self.schedule
@@ -105,27 +122,47 @@ def load_matchups(conn: sqlite3.Connection, season: int, scoring: ScoringFormat,
         history=_history(conn, season, builder),
         gsis_by_espn=builder.gsis_by_espn(),
         team_models=team_models,
+        forecasts=_forecasts(conn, season),
     )
 
 
 def _schedule(conn: sqlite3.Connection, season: int) -> dict[str, dict[int, Game]]:
     schedule: dict[str, dict[int, Game]] = defaultdict(dict)
     rows = conn.execute(
-        """SELECT week, away_team, home_team, away_score, home_score, spread_line, total_line, gameday
+        """SELECT week, away_team, home_team, away_score, home_score, spread_line, total_line, gameday, roof
            FROM games WHERE season = ? AND game_type = 'REG'""",
         (season,),
     )
-    for week, away, home, away_score, home_score, spread, total, gameday in rows:
+    for week, away, home, away_score, home_score, spread, total, gameday, roof in rows:
         played = away_score is not None and home_score is not None
         # nflverse spread_line is positive when the home team is favored.
         home_implied = away_implied = None
         if spread is not None and total is not None:
             home_implied = round((total + spread) / 2, 1)
             away_implied = round((total - spread) / 2, 1)
-        schedule[home][week] = Game(week, away, True, played, home_implied, spread, gameday)
+        schedule[home][week] = Game(week, away, True, played, home_implied, spread, gameday, total, roof)
         schedule[away][week] = Game(week, home, False, played, away_implied,
-                                    -spread if spread is not None else None, gameday)
+                                    -spread if spread is not None else None, gameday, total, roof)
     return dict(schedule)
+
+
+def _forecasts(conn: sqlite3.Connection, season: int) -> dict[str, dict[int, Forecast]]:
+    """Each team's latest forecast by week. Empty when weather was never collected."""
+    forecasts: dict[str, dict[int, Forecast]] = defaultdict(dict)
+    try:
+        rows = conn.execute(
+            """SELECT week, away_team, home_team, indoor, temperature_f, wind_mph, precip_probability, fetched_at
+               FROM game_weather WHERE season = ? AND week IS NOT NULL ORDER BY fetched_at""",
+            (season,),
+        ).fetchall()
+    except sqlite3.OperationalError:  # a database collected before weather existed
+        return {}
+    for week, away, home, indoor, temp, wind, chance, fetched_at in rows:
+        forecast = Forecast(bool(indoor), temp, wind, chance, fetched_at)
+        for team in (away, home):
+            if team:
+                forecasts[team][week] = forecast  # rows are oldest first, so the newest wins
+    return dict(forecasts)
 
 
 def _history(conn: sqlite3.Connection, season: int, builder: OutlookBuilder) -> dict[str, dict[int, float]]:
