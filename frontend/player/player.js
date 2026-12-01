@@ -99,6 +99,16 @@ function renderFlag(player) {
   window.Flags.load().catch(() => {}); // shows as unflagged until (or unless) the flags load
 }
 
+// A link to compare this player with others (/compare/), under the flag.
+function renderCompareLink(player) {
+  els.sub.parentElement.querySelector(".profile-compare")?.remove();
+  const line = el("p", "profile-compare");
+  const link = el("a", null, "Compare with other players");
+  link.href = `/compare/?p=${encodeURIComponent(player.id)}`;
+  line.append(link);
+  (els.sub.parentElement.querySelector(".profile-flag") || els.sub).after(line);
+}
+
 function renderHeader(profile) {
   const { player, bio } = profile;
   document.title = `${player.name} | Fantasy Cheat Code`;
@@ -106,6 +116,7 @@ function renderHeader(profile) {
   els.sub.textContent = [player.position, player.team, bio.jersey, bio.status].filter(Boolean).join(", ");
   renderPhoto(profile.headshot_url, player.name);
   renderFlag(player);
+  renderCompareLink(player);
 
   const facts = [
     ["Height", bio.height],

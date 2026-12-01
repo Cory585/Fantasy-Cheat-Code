@@ -12,12 +12,13 @@ const MAX_DATA = 60; // saved API answers kept; the oldest go first
 const TIMEOUT_MS = 4000; // with a saved copy to fall back on, don't wait longer for the network
 const SHELL = [
   "/", "/start-sit/", "/week/", "/injuries/", "/tiers/", "/finder/", "/flagged/", "/defense/",
-  "/draft/", "/team/", "/profile/", "/player/", "/404.html",
+  "/draft/", "/team/", "/profile/", "/player/", "/compare/", "/404.html",
   "/styles.css", "/vendor/lenis.css", "/vendor/gsap.min.js", "/vendor/lenis.min.js",
   "/theme-boot.js", "/theme.js", "/backdrop.js", "/motion.js", "/player-search.js", "/league-store.js",
   "/flags.js", "/share-card.js", "/pwa.js", "/app.js", "/start-sit/start-sit.js", "/week/week.js",
   "/injuries/injuries.js", "/tiers/tiers.js", "/finder/finder.js", "/flagged/flagged.js",
   "/defense/defense.js", "/draft/draft.js", "/team/team.js", "/profile/profile.js", "/player/player.js",
+  "/compare/compare.js",
   "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png",
 ];
 // Public GET endpoints whose last answer is worth showing offline.

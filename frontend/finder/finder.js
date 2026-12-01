@@ -158,7 +158,11 @@
     const name = el("a", "ss-chip-name", player.name);
     name.href = profileUrl(player.id);
     const meta = el("span", "player-meta", `${player.position}, ${player.team}`);
-    text.append(name, meta);
+    // Under the name, so narrow rows wrap it rather than run off the page.
+    const compare = el("a", "finder-compare", "Compare");
+    compare.href = `/compare/?p=${encodeURIComponent(player.id)}`;
+    compare.setAttribute("aria-label", `Compare ${player.name} with other players`);
+    text.append(name, meta, compare);
     const tags = el("ul", "finder-tags-list");
     tags.setAttribute("aria-label", `${player.name}'s tags`);
     for (const tag of tagsOf(player.id)) {

@@ -97,7 +97,10 @@
     const startSit = el("a", null, "Start/sit");
     startSit.href = `/start-sit/?mode=compare&p=${encodeURIComponent(player.player_id)}`;
     startSit.setAttribute("aria-label", `Start/sit with ${player.name}`);
-    actions.append(trade, startSit);
+    const compare = el("a", null, "Compare");
+    compare.href = `/compare/?p=${encodeURIComponent(player.player_id)}`;
+    compare.setAttribute("aria-label", `Compare ${player.name} with other players`);
+    actions.append(trade, startSit, compare);
     card.append(actions);
     return card;
   }
