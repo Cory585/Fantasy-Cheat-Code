@@ -33,6 +33,7 @@ from app.services.live_draft import LiveDrafts
 from app.services.player_profile import LocalPlayerData
 from app.services.profiles import ProfileService
 from app.services.matchups import MatchupData, load_matchups
+from app.services.usage import UsageData
 from app.services.outlook import OutlookBuilder
 from app.services import season as calendar
 from app.services.season import parse_date
@@ -459,6 +460,14 @@ def get_defense_breakdowns() -> DefenseBreakdowns:
 
 def get_local_player_data() -> LocalPlayerData:
     return LocalPlayerData(settings.database_path)
+
+
+def get_usage_data(data: tuple[MatchupData, dict] = Depends(get_matchups)) -> UsageData:
+    """Players' usage by week, read from the collected database per request (for the synced
+    season and scoring)."""
+    meta = data[1]
+    return UsageData(settings.database_path, _season(meta),
+                     ScoringFormat(meta.get("scoring", settings.default_scoring)))
 
 
 def get_trade_analyzer(

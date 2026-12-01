@@ -5,12 +5,14 @@ from pydantic import TypeAdapter
 
 from app.api.errors import ApiError
 
-from app.api.dependencies import get_local_player_data, get_player_repository, get_profile_service
+from app.api.dependencies import get_local_player_data, get_player_repository, get_profile_service, get_usage_data
 from app.data.repository import PlayerRepository
 from app.models.player import Player, Position
 from app.models.profile import PlayerProfile
+from app.models.usage import PlayerUsage
 from app.services.player_profile import LocalPlayerData, build_profile
 from app.services.profiles import ProfileService
+from app.services.usage import UsageData
 
 router = APIRouter(prefix="/players", tags=["players"])
 
@@ -73,3 +75,19 @@ def get_player_profile(
     if player is None:
         raise ApiError(404, "player_not_found", f"Player '{player_id}' not found")
     return build_profile(player, service, local)
+
+
+@router.get("/{player_id}/usage", response_model=PlayerUsage)
+def get_player_usage(
+    player_id: str = Path(pattern=PLAYER_ID_PATTERN),
+    repo: PlayerRepository = Depends(get_player_repository),
+    usage: UsageData = Depends(get_usage_data),
+) -> PlayerUsage:
+    """The player's role by week this season: snap share, target and carry share (of his
+    team's totals that game), air yards, red-zone work, and points, with missed games and byes
+    marked, plus callouts such as rising snaps. `available` is false without collected data,
+    and always for kickers and defenses."""
+    player = repo.get(player_id)
+    if player is None:
+        raise ApiError(404, "player_not_found", f"Player '{player_id}' not found")
+    return usage.usage(player)
