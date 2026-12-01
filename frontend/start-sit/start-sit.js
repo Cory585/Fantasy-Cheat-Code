@@ -542,8 +542,9 @@
       if (spot.alternative) {
         const confidence = CONFIDENCE[spot.confidence];
         const pct = Math.round(spot.probability * 100);
+        // The dot's color backs up the call's name, which is shown too (not only on hover).
         alt.append(el("span", `ss-dot tone-${confidence.tone}`),
-          el("span", null, `over ${spot.alternative.player.name} · ${pct}%`));
+          el("span", null, `${confidence.label} over ${spot.alternative.player.name} · ${pct}%`));
         alt.title = `${confidence.label}: ${pw.player.name} outscores ${spot.alternative.player.name} in ${pct}% of simulated weeks`;
       } else {
         alt.append(el("span", "ss-muted", "no one to swap in"));

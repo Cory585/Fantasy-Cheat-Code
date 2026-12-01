@@ -22,12 +22,17 @@
   --chalk-text: rgba(255, 255, 255, 0.92); /* yard numbers: brighter than the lines for legibility */
   --side-a: #2952a3;
   --side-b: #97600f; /* deep enough for white text (5.3:1) */
-  --good: #23704b;
-  --bad: #a8372b;
-  /* Rank bars on the defense page: top of the league → middle → bottom. */
-  --meter-top: #2e9a5c;
-  --meter-mid: #e0a526;
-  --meter-bottom: #d0453a;
+  /* Good and bad are blue and vermillion, not green and red: the pair stays far apart with
+     red-green color blindness (protan, deutan) and with tritan vision. */
+  --good: #1d63a6;
+  --bad: #b3470c;
+  /* A start/sit "lean": between a confident call (--good) and a toss-up (--side-b). */
+  --lean: color-mix(in srgb, var(--good) 55%, var(--muted));
+  /* Rank bars on the defense page: top of the league → middle → bottom, blue → yellow →
+     vermillion so the ends never meet in a red-green blind spot. Ranks are also printed. */
+  --meter-top: #2b6cb0;
+  --meter-mid: #e8b931;
+  --meter-bottom: #c2410c;
   --focus: #2952a3;
   --on-color: #fff; /* text on a filled --tag or --bad background */
 
@@ -58,11 +63,11 @@
   --chalk-text: rgba(228, 236, 231, 0.85);
   --side-a: #86a7ef;
   --side-b: #e3a74c;
-  --good: #6cc896;
-  --bad: #ef8a7d;
-  --meter-top: #5cc48a;
-  --meter-mid: #ecc04f;
-  --meter-bottom: #ea6f62;
+  --good: #7ab8f5;
+  --bad: #f2925e;
+  --meter-top: #5a9ee6;
+  --meter-mid: #f0c94a;
+  --meter-bottom: #e8743a;
   --focus: #86a7ef;
   --on-color: #101a15; /* the dark-mode accents are light, so text on them is dark */
   color-scheme: dark;
@@ -76,6 +81,8 @@
 :root[data-land="team"] { --land-hue: 182; }
 :root[data-land="profile"] { --land-hue: 322; --land-sat: 16%; }
 :root[data-land="finder"] { --land-hue: 206; --land-sat: 20%; }
+:root[data-land="flagged"] { --land-hue: 28; --land-sat: 22%; }
+:root[data-land="injuries"] { --land-hue: 352; --land-sat: 14%; }
 
 * { box-sizing: border-box; }
 
@@ -226,8 +233,24 @@ button, input, select { font: inherit; color: inherit; }
   border-radius: 6px 6px 0 0;
 }
 
-/* --turf is a background shade in dark mode; use the readable green for the current tab. */
+/* --turf is a background shade in dark mode; use the readable --good for the current tab. */
 :root[data-theme="dark"] .nav-links a[aria-current="page"] { box-shadow: inset 0 -3px 0 var(--good); }
+
+/* Too narrow for one row of groups, but wide enough for two side by side: pair them up
+   (Weekly + Players, then Draft + My leagues) rather than leaving the last group alone on
+   a second row. The empty ::before is the line break between the pairs. */
+@media (min-width: 761px) and (max-width: 1119px) {
+  .nav-links::before { content: ""; flex-basis: 100%; order: 2; }
+  .nav-group:nth-child(-n + 2) { order: 1; }
+  .nav-group:nth-child(n + 3) { order: 3; }
+}
+
+/* On a phone the four Weekly tabs don't fit one line: lay them out two to a row, so the
+   fourth doesn't sit alone under the other three. Narrower than 360px two tabs may not fit
+   side by side, so they wrap as usual. */
+@media (min-width: 360px) and (max-width: 480px) {
+  .nav-group:has(li:nth-child(4)) ul { display: grid; grid-template-columns: repeat(2, max-content); }
+}
 
 /* ---------- Masthead ---------- */
 
@@ -1251,9 +1274,8 @@ main {
   background: var(--surface);
 }
 
-.ss-verdict.tone-lean { --tone: var(--turf); }
+.ss-verdict.tone-lean { --tone: var(--lean); }
 .ss-verdict.tone-close { --tone: var(--side-b); }
-:root[data-theme="dark"] .ss-verdict.tone-lean { --tone: var(--good); }
 
 .ss-verdict-head {
   display: flex;
@@ -1346,8 +1368,8 @@ main {
   opacity: 0.45;
 }
 
-.ss-range-row.is-start .ss-range-bar { background: var(--turf); opacity: 1; }
-:root[data-theme="dark"] .ss-range-row.is-start .ss-range-bar { background: var(--good); }
+/* The same "start" color as the cards and calls (it was turf green here, blue there). */
+.ss-range-row.is-start .ss-range-bar { background: var(--good); opacity: 1; }
 
 .ss-range-mark {
   position: absolute;
@@ -1465,24 +1487,25 @@ main {
 
 /* ---------- Draft masterclass ---------- */
 
-/* Position colors: a fixed categorical order, validated for color-vision deficiency
-   on both surfaces. Every colored mark also carries the position as text. */
+/* Position colors: the Okabe-Ito palette, made to stay distinguishable with protan, deutan,
+   and tritan color vision (the old greens, orange, and amber ran together with red-green
+   color blindness). Every colored mark also carries the position as text. */
 :root {
-  --pos-QB: #2a78d6;
-  --pos-RB: #eb6834;
-  --pos-WR: #1baf7a;
-  --pos-TE: #eda100;
-  --pos-K: #e87ba4;
-  --pos-DST: #008300;
+  --pos-QB: #0072b2;
+  --pos-RB: #d55e00;
+  --pos-WR: #009e73;
+  --pos-TE: #e69f00;
+  --pos-K: #cc79a7;
+  --pos-DST: #56b4e9;
 }
 
 :root[data-theme="dark"] {
-  --pos-QB: #3987e5;
-  --pos-RB: #d95926;
-  --pos-WR: #199e70;
-  --pos-TE: #c98500;
-  --pos-K: #d55181;
-  --pos-DST: #008300;
+  --pos-QB: #3d9be0;
+  --pos-RB: #e8743a;
+  --pos-WR: #1fb88a;
+  --pos-TE: #f0b429;
+  --pos-K: #d98cb8;
+  --pos-DST: #8fcdf2;
 }
 
 .pos-QB { --pos: var(--pos-QB); }
@@ -2306,10 +2329,9 @@ body[data-mode="compare"] .lineup-only { display: none; }
   background: var(--surface);
 }
 
-.ss-close.tone-lean, .ss-dot.tone-lean { --tone: var(--turf); }
+.ss-close.tone-lean, .ss-dot.tone-lean { --tone: var(--lean); }
 .ss-close.tone-good, .ss-dot.tone-good { --tone: var(--good); }
 .ss-dot.tone-close { --tone: var(--side-b); }
-:root[data-theme="dark"] .ss-close.tone-lean, :root[data-theme="dark"] .ss-dot.tone-lean { --tone: var(--good); }
 
 .ss-close p { margin: 0; }
 .ss-close-title { font-weight: 600; overflow-wrap: anywhere; }
@@ -3118,13 +3140,17 @@ th[aria-sort="descending"] .df-sort.is-active::after { content: " \25BC"; }
   font-size: 0.75rem;
   text-align: center;
 }
-.tag-chip[aria-pressed="true"] .tag-chip-count { background: rgba(255, 255, 255, 0.25); color: var(--on-color); }
+/* A darker tint under white text in light mode (white on a white tint failed contrast). */
+.tag-chip[aria-pressed="true"] .tag-chip-count { background: rgba(0, 0, 0, 0.2); color: var(--on-color); }
+:root[data-theme="dark"] .tag-chip[aria-pressed="true"] .tag-chip-count { background: rgba(255, 255, 255, 0.25); }
 
-/* Each chip and pill carries its category class, which sets its color. */
-.tag-role { --tag: #2952a3; }
-.tag-usage { --tag: #2e6a4c; }
-.tag-trend { --tag: #97600f; }
-.tag-status { --tag: #6b5a7a; }
+/* Each chip and pill carries its category class, which sets its color: blue, vermillion,
+   reddish purple, and a neutral, chosen to stay apart with color blindness (the old green
+   and amber looked alike with red-green color blindness). Groups are also labeled. */
+.tag-role { --tag: #1f5fa8; }
+.tag-usage { --tag: #a3470d; }
+.tag-trend { --tag: #7a3d6e; }
+.tag-status { --tag: #4d5a52; }
 
 .finder-list { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
 
@@ -3154,7 +3180,7 @@ th[aria-sort="descending"] .df-sort.is-active::after { content: " \25BC"; }
 
 .tag-pill {
   padding: 0.0625rem 0.5rem;
-  border: 1px solid color-mix(in srgb, var(--tag) 45%, transparent);
+  border: 1px solid color-mix(in srgb, var(--tag) 70%, transparent);
   border-radius: 999px;
   color: var(--ink);
   font-size: 0.75rem;
@@ -3169,14 +3195,97 @@ a.tag-pill:hover { border-color: var(--tag); }
 .profile-tags { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 1rem 0 1.25rem; padding: 0; list-style: none; }
 .profile-tags .tag-pill { font-size: 0.8125rem; padding: 0.125rem 0.625rem; }
 
-:root[data-theme="dark"] .tag-role { --tag: #6f97e8; }
-:root[data-theme="dark"] .tag-usage { --tag: #4fae7f; }
-:root[data-theme="dark"] .tag-trend { --tag: #d39a3c; }
-:root[data-theme="dark"] .tag-status { --tag: #a790bd; }
+:root[data-theme="dark"] .tag-role { --tag: #78a6ec; }
+:root[data-theme="dark"] .tag-usage { --tag: #ee8f58; }
+:root[data-theme="dark"] .tag-trend { --tag: #d697c8; }
+:root[data-theme="dark"] .tag-status { --tag: #a9b5ad; }
 
 @media (max-width: 760px) {
   .finder-tags, .finder-results { padding: 1rem; }
   .finder-tags-list { grid-column: 1 / -1; }
+}
+
+/* ---------- Flagged players ---------- */
+
+/* The flag toggle: an outlined flag that fills in when the player is flagged. */
+.flag-toggle {
+  --flag: var(--side-b);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.25rem 0.75rem 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.flag-toggle.is-compact { justify-content: center; width: 2.25rem; padding: 0; }
+.flag-toggle:hover { border-color: var(--flag); }
+.flag-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.flag-toggle[aria-busy="true"] { cursor: progress; }
+.flag-toggle.has-error { border-color: var(--bad); }
+.flag-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.flag-toggle[aria-pressed="true"] { border-color: var(--flag); color: var(--flag); }
+.flag-toggle[aria-pressed="true"] .flag-cloth { fill: currentColor; }
+
+.flagged-add .search { max-width: 36rem; margin-top: 0.75rem; }
+.flagged-side { display: flex; align-items: center; gap: 0.75rem; }
+/* Rows here have room to wrap a long name rather than cut it off beside the flag. */
+.finder-item .ss-chip-name { white-space: normal; overflow-wrap: anywhere; }
+.flagged-rostered { color: var(--good); font-size: 0.8125rem; font-weight: 600; }
+.flagged-hits { align-self: center; margin-left: 0.25rem; color: var(--muted); font-size: 0.75rem; }
+.flagged-empty a { color: inherit; }
+#results-heading:focus { outline: none; }
+
+/* A player page's flag sits under the name. */
+.profile-flag { margin-top: 0.75rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .flag-toggle { transition: none; }
+}
+
+/* ---------- Injury report ---------- */
+
+.injury-field { display: grid; gap: 0.375rem; }
+.injury-field select { min-width: 10rem; }
+.injury-league .league-picker { margin: 0; }
+.injury-list[aria-busy="true"] { opacity: 0.55; transition: opacity 0.15s ease; }
+
+/* Each status has its own word on the badge; the fill only backs it up, and the four fills
+   differ in lightness as well as hue so they stay apart without color vision. */
+.injury-badge {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.injury-badge.is-ir { background: var(--ink); color: var(--surface); }
+.injury-badge.is-out { background: var(--bad); color: var(--on-color); }
+.injury-badge.is-doubtful { border-color: var(--bad); color: var(--bad); }
+.injury-badge.is-questionable { border-color: var(--side-b); color: var(--ink); background: color-mix(in srgb, var(--side-b) 16%, transparent); }
+.injury-badge.is-practice { border-color: var(--line); color: var(--muted); }
+.injury-details { grid-column: 2 / -1; margin: 0; color: var(--muted); font-size: 0.8125rem; }
+/* Practice notes ("Limited in practice") may wrap rather than squeeze the name. */
+.injury-badge.is-practice { max-width: 8rem; white-space: normal; text-align: center; }
+
+@media (max-width: 760px) {
+  .injury-details { grid-column: 1 / -1; }
 }
 .profile-tags[hidden] { display: none; }
 

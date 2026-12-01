@@ -17,6 +17,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.models.flags import Flag
 from app.models.league import League
 
 SCHEMA = """
@@ -31,6 +32,13 @@ CREATE TABLE IF NOT EXISTS leagues (
     version     INTEGER NOT NULL DEFAULT 1  -- goes up by one with each save
 );
 CREATE INDEX IF NOT EXISTS leagues_by_owner ON leagues (owner, created_at);
+-- Players flagged on a profile: waiver targets to keep an eye on (see app/api/flags.py).
+CREATE TABLE IF NOT EXISTS flags (
+    owner       TEXT NOT NULL,      -- SHA-256 hex of the profile key
+    player_id   TEXT NOT NULL,
+    added_at    REAL NOT NULL,      -- unix time
+    PRIMARY KEY (owner, player_id)
+);
 """
 
 
@@ -52,6 +60,10 @@ class LeagueLimitReached(Exception):
 
 class StoreFull(Exception):
     """The server holds the most leagues it's configured to keep."""
+
+
+class FlagLimitReached(Exception):
+    """The profile already has the most flagged players allowed."""
 
 
 def owner_for(profile_key: str) -> str:
@@ -82,9 +94,13 @@ def add_version_column(conn: sqlite3.Connection) -> None:
 
 
 class LeagueStore:
-    def __init__(self, path: Path, max_total: int = 100_000):
+    def __init__(self, path: Path, max_total: int = 100_000, max_flags_total: int = 1_000_000):
         self._path = path
         self._max_total = max_total
+        self._max_flags_total = max_flags_total
+        # Flags across every profile, counted once and then kept up to date with each change
+        # (under the lock), so a new flag doesn't count the whole table every time.
+        self._flags_total: int | None = None
         self._lock = threading.Lock()
         self._migrated = False
 
@@ -175,3 +191,42 @@ class LeagueStore:
     def delete(self, owner: str, league_id: str) -> bool:
         return self._run(lambda conn: conn.execute(
             "DELETE FROM leagues WHERE owner = ? AND id = ?", (owner, league_id)).rowcount) > 0
+
+    # ---------- Flagged players ----------
+
+    def list_flags(self, owner: str) -> list[Flag]:
+        """The profile's flagged players, most recently flagged first."""
+        rows = self._run(lambda conn: conn.execute(
+            "SELECT player_id, added_at FROM flags WHERE owner = ? ORDER BY added_at DESC, player_id",
+            (owner,)).fetchall())
+        return [Flag(player_id=player_id, added=_iso(added)) for player_id, added in rows]
+
+    def add_flag(self, owner: str, player_id: str, limit: int) -> list[Flag]:
+        """Flags a player (flagging one twice keeps the first time). The count and the insert
+        share a transaction, so two requests at once can't both slip in under the limit."""
+
+        def work(conn):
+            if conn.execute("SELECT 1 FROM flags WHERE owner = ? AND player_id = ?", (owner, player_id)).fetchone():
+                return
+            (count,) = conn.execute("SELECT COUNT(*) FROM flags WHERE owner = ?", (owner,)).fetchone()
+            if count >= limit:
+                raise FlagLimitReached
+            # Profile keys are made by clients, so cap the whole table too, as with leagues.
+            if self._flags_total is None:
+                (self._flags_total,) = conn.execute("SELECT COUNT(*) FROM flags").fetchone()
+            if self._flags_total >= self._max_flags_total:
+                raise StoreFull
+            conn.execute("INSERT INTO flags (owner, player_id, added_at) VALUES (?, ?, ?)",
+                         (owner, player_id, time.time()))
+            self._flags_total += 1
+
+        self._run(work)
+        return self.list_flags(owner)
+
+    def remove_flag(self, owner: str, player_id: str) -> bool:
+        removed = self._run(lambda conn: conn.execute(
+            "DELETE FROM flags WHERE owner = ? AND player_id = ?", (owner, player_id)).rowcount)
+        if removed and self._flags_total is not None:
+            with self._lock:
+                self._flags_total -= removed
+        return removed > 0

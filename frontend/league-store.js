@@ -326,7 +326,32 @@ window.LeagueStore = (() => {
     return wrap;
   }
 
+  // ---------- Flagged players ----------
+
+  // Waiver targets flagged on this profile (/flags), as a Set of player ids, most recent
+  // first. Each change tells other tabs through `onChange`, like a league save.
+  const flagIds = (result) => new Set(result.flags.map((f) => f.player_id));
+  const flags = {
+    async list() {
+      return flagIds(await call("GET", "/flags"));
+    },
+    async add(id) {
+      const result = flagIds(await call("PUT", `/flags/${encodeURIComponent(id)}`));
+      announce();
+      return result;
+    },
+    async remove(id) {
+      try {
+        await call("DELETE", `/flags/${encodeURIComponent(id)}`);
+      } catch (error) {
+        if (error.status !== 404) throw error; // already unflagged (another tab): that's fine
+      }
+      announce();
+    },
+  };
+
   return {
+    flags,
     SLOTS, DEFAULT_SLOTS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
     profileKey, useProfileKey, isValidKey, isPersistent: () => (profileKey(), persistent),
     list, create, save, remove, clean, activeLeague, setActive, hasTeam, onChange, picker,

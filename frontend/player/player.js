@@ -85,12 +85,23 @@ function renderPhoto(url, name) {
   els.photo.append(img);
 }
 
+// A Flag toggle under the name, to keep the player on the waiver watchlist (/flagged/).
+function renderFlag(player) {
+  if (!window.Flags) return;
+  els.sub.parentElement.querySelector(".profile-flag")?.remove();
+  const wrap = el("p", "profile-flag");
+  wrap.append(window.Flags.button(player));
+  els.sub.after(wrap);
+  window.Flags.load().catch(() => {}); // shows as unflagged until (or unless) the flags load
+}
+
 function renderHeader(profile) {
   const { player, bio } = profile;
   document.title = `${player.name} | Fantasy Cheat Code`;
   els.name.textContent = player.name;
   els.sub.textContent = [player.position, player.team, bio.jersey, bio.status].filter(Boolean).join(", ");
   renderPhoto(profile.headshot_url, player.name);
+  renderFlag(player);
 
   const facts = [
     ["Height", bio.height],

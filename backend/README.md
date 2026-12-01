@@ -83,6 +83,7 @@ Sleeper or ESPN directly; they only read the cache.
 | `DST_MODEL_PATH` | `backend/data/defense_model.json` |
 | `KICKER_MODEL_PATH` | `backend/data/kicker_model.json` |
 | `MODEL_WEIGHT` | `0.5` (share of a K/DST weekly projection from its matchup model) |
+| `MAX_STORED_FLAGS` | `1000000` (flagged players kept across every profile) |
 
 ## Player and team database
 
@@ -511,6 +512,41 @@ form, Vegas team total, injury), each marked `plus` or `minus` from the starter'
 `summary` puts the call in a sentence. Roster ids no longer in the player pool are skipped and
 returned in `missing_ids`, so a saved team keeps working. Errors: `422 invalid_lineup` (no spots),
 `422 invalid_week`, `404 player_not_found` (none of the roster is in the pool).
+
+### Flagged players
+
+Waiver targets a profile wants to keep an eye on, up to **100**, stored with the leagues in
+`leagues.db` under the same `X-Profile-Key`. The **Flagged** page (`/flagged/`) lists them once
+each, narrowed by the Player finder's tags (all or any) and sorted by **Most tags** (more of the
+chosen tags first, then projection), projection, or most recently flagged; finder rows and player
+pages have a Flag toggle too.
+
+| Request | Does |
+|---|---|
+| `GET /flags` | `{"flags": [{"player_id": "4984", "added": "2026-11-30T19:00:00Z"}], "max_flags": 100}`, most recent first |
+| `PUT /flags/{player_id}` | Flags a player (flagging one already flagged keeps the first time) and returns the list |
+| `DELETE /flags/{player_id}` | Unflags. `204` |
+
+Errors: `401 profile_key_required`, `404 flag_not_found`, `409 flag_limit` (already 100),
+`503 leagues_unavailable`, `503 flags_full` (the server holds `MAX_STORED_FLAGS` across all
+profiles). Flagging and unflagging share the roster-edit rate limit.
+
+## Injury report
+
+`GET /injuries?week=10` lists fantasy players on a week's injury report (the latest by default),
+built from the collected `injuries` table (`python -m app.data.collect --datasets injuries`) and
+matched to our players through `players.espn_id`. A player is on a week's report with a game
+status (Out, Doubtful, Questionable) or when they missed or were limited in practice with an
+injury (rest days don't count). They're **`new`** when they weren't on their team's previous
+report, the week before or before the team's bye, so a bye doesn't make everyone new; each entry
+also has `last_week`, the status or practice note from that report. The latest week adds players
+with a synced long-term status (injured reserve, out) that teams stop reporting
+(`source: "status"`). New injuries come first, then the most serious. Without a collected database
+`week` is null and only synced statuses are listed. Errors: `404 no_injury_report` (no report for
+that week).
+
+The **Injury report** page (`/injuries/`) splits it into New this week and Still on the report,
+filtered by team, position, week, your lineup (any of your leagues), or your flagged players.
 
 ## Player tags
 

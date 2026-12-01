@@ -6,6 +6,8 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 |---|---|---|
 | Trade analyzer | `/` | Values each side of a trade over replacement, adjusted for schedule, recent form, and injuries; explains why each side wins or loses and breaks down every player's strengths and concerns |
 | Player finder | `/finder/` | Finds players by tag: slot or outside receiver, deep threat, high target share, red-zone target, workhorse or goal-line back, hot streak, rookie, and more |
+| Flagged players | `/flagged/` | Keeps a list of waiver targets (flag them here, in the finder, or on a player's page), narrowed by the finder's tags and sorted by how many chosen tags each fits |
+| Injury report | `/injuries/` | This week's injury report with players new to it first, by team, position, week, your lineup, or your flagged players |
 | Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues |
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
 | Defense breakdown | `/defense/` | Ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
@@ -16,9 +18,10 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 
 Across the site:
 
-- **Light and dark mode.** A round switch fixed to the bottom-right corner of every page (moon for dark, sun for light). It follows the system setting until you use it, then remembers your choice.
+- **Light and dark mode.** A round switch on every page (moon for dark, sun for light): fixed to the bottom-right corner on wide screens, and at the top right beside the site name on narrower ones, so it never covers content. It follows the system setting until you use it, then remembers your choice.
 - **Star portrait.** The main pages show a star player's headshot dissolving in and out of the backdrop in dithered dots, tinted to the player's jersey. The same star carries over as you switch pages, and only the first page of a visit fades it in. A new star appears about once a minute.
-- **Rank colors.** On the Defenses page, each stat bar is shaded by league rank, from green at the top through amber to red at the bottom.
+- **Rank colors.** On the Defenses page, each stat bar is shaded by league rank, from blue at the top through yellow to vermillion at the bottom.
+- **Color-blind-safe palette.** Good and bad are blue and vermillion rather than green and red, positions use the Okabe-Ito colors, and every colored mark also says what it means in text, so nothing depends on telling red from green.
 
 ## Releases
 
@@ -52,18 +55,18 @@ flowchart LR
         db[("fantasy.db<br/>SQLite stats, market, weather")]
         models[("defense_model.json<br/>kicker_model.json")]
         profiles[("profiles.db<br/>ESPN profile cache")]
-        leaguesdb[("leagues.db<br/>leagues per profile")]
+        leaguesdb[("leagues.db<br/>leagues and flags per profile")]
     end
 
     subgraph api["FastAPI app (backend/app)"]
         mw["Middleware<br/>rate limit, body size, security headers"]
-        routes["Routes<br/>/players /trades /start-sit /draft<br/>/defenses /leagues /tags /meta"]
+        routes["Routes<br/>/players /trades /start-sit /draft<br/>/defenses /leagues /flags /tags<br/>/injuries /meta"]
         deps["dependencies.py<br/>reloads data when files change"]
         services["Services<br/>valuation, trade analyzer, start/sit,<br/>K/DST models, defense breakdown,<br/>draft planner, outlooks, profiles"]
     end
 
     subgraph web["Browser (frontend/, static)"]
-        pages["Pages<br/>trade, start/sit, draft,<br/>defense, finder, team, profile, player"]
+        pages["Pages<br/>trade, start/sit, draft, defense,<br/>injuries, finder, flagged,<br/>team, profile, player"]
         ls[("localStorage<br/>profile key, theme")]
     end
 
@@ -153,6 +156,7 @@ says its stats aren't available yet.
 | `GET /players?position=RB`, `GET /players/{id}` | Player pool |
 | `GET /players/{id}/profile` | Bio, career and college stats, combine |
 | `GET /tags`, `GET /tags?player={id}` | Player tags (slot receiver, workhorse back, hot streak, ...) with what earns each and who has them |
+| `GET /injuries?week=10` | The week's injury report for fantasy players (latest by default), new injuries first |
 | `POST /trades/analyze` | Trade values for both sides (FLEX and SUPERFLEX spots count) |
 | `GET /start-sit?player=7564&player=6794&week=11` | Who to start, with confidence and reasons |
 | `POST /start-sit/lineup` | Best lineup from a roster for a week |
@@ -163,6 +167,7 @@ says its stats aren't available yet.
 | `GET /defenses/{team}` | One defense by position group and unit, with league ranks, fantasy points allowed, and next games' DST projections |
 | `GET /leagues`, `POST /leagues` | The leagues on a profile (`X-Profile-Key` header), and adding one |
 | `GET /leagues/{id}`, `PUT /leagues/{id}`, `DELETE /leagues/{id}` | One league: read, save (send `If-Match` with its `version` to refuse overwriting a newer save: `409 league_conflict`), remove |
+| `GET /flags`, `PUT /flags/{player_id}`, `DELETE /flags/{player_id}` | Flagged players (waiver targets) on a profile (`X-Profile-Key` header): list, flag, unflag; up to 100 |
 
 Example trade:
 
