@@ -212,6 +212,7 @@
     text.append(name, el("span", "player-meta", [player.position, player.team].filter(Boolean).join(", ")));
     const onRoster = state.leagues.filter((l) => l.roster.includes(player.id)).map((l) => l.name);
     if (onRoster.length) text.append(el("span", "flagged-rostered", `On your roster in ${onRoster.join(", ")}`));
+    text.append(Flags.noteLine(player));
 
     const side = el("div", "flagged-side");
     const label = entry.status || entry.practice || "Listed";

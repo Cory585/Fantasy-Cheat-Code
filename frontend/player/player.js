@@ -85,12 +85,13 @@ function renderPhoto(url, name) {
   els.photo.append(img);
 }
 
-// A Flag toggle under the name, to keep the player on the waiver watchlist (/flagged/).
+// A Flag toggle under the name, to keep the player on the waiver watchlist (/flagged/), and the
+// profile's private note on them.
 function renderFlag(player) {
   if (!window.Flags) return;
   els.sub.parentElement.querySelector(".profile-flag")?.remove();
   const wrap = el("p", "profile-flag");
-  wrap.append(window.Flags.button(player));
+  wrap.append(window.Flags.button(player), window.Flags.noteEditor(player));
   els.sub.after(wrap);
   window.Flags.load().catch(() => {}); // shows as unflagged until (or unless) the flags load
 }

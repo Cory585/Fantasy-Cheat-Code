@@ -328,15 +328,20 @@ window.LeagueStore = (() => {
 
   // ---------- Flagged players ----------
 
-  // Waiver targets flagged on this profile (/flags), as a Set of player ids, most recent
-  // first. Each change tells other tabs through `onChange`, like a league save.
-  const flagIds = (result) => new Set(result.flags.map((f) => f.player_id));
+  // Waiver targets flagged on this profile (/flags): lists of `{player_id, added, note}`, most
+  // recent first. Each change tells other tabs through `onChange`, like a league save.
   const flags = {
     async list() {
-      return flagIds(await call("GET", "/flags"));
+      return (await call("GET", "/flags")).flags;
     },
     async add(id) {
-      const result = flagIds(await call("PUT", `/flags/${encodeURIComponent(id)}`));
+      const result = (await call("PUT", `/flags/${encodeURIComponent(id)}`)).flags;
+      announce();
+      return result;
+    },
+    // Sets a flag's note (flagging the player if they weren't); "" clears it.
+    async setNote(id, note) {
+      const result = (await call("PUT", `/flags/${encodeURIComponent(id)}`, { note })).flags;
       announce();
       return result;
     },
