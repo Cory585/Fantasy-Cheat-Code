@@ -530,7 +530,7 @@
       // One closest call leaves room for the whole lineup.
       reasons: a.close_calls.slice(0, 1).map((index) => {
         const spot = a.lineup[index];
-        return { text: `Closest call, ${spot.slot}: ${spot.starter.player.name} over ${spot.alternative.player.name} `
+        return { text: `Closest call, ${spot.slot === "SUPERFLEX" ? "SFLEX" : spot.slot}: ${spot.starter.player.name} over ${spot.alternative.player.name} `
           + `(${Math.round(spot.probability * 100)}%)`, effect: null };
       }),
       filename: "lineup",
