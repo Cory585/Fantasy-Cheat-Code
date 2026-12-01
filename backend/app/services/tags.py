@@ -31,6 +31,10 @@ EVERYONE = list(Position)
 MIN_GAMES = 3
 MIN_TARGETS = 15
 RECENT_GAMES = 3  # for hot/cold streaks and rising snaps
+# "Snaps rising": the last RECENT_GAMES games' snap share is this many points above the earlier
+# games', and at least SNAPS_RISING_FLOOR. Player usage charts call it out by the same rule.
+SNAPS_RISING_GAIN = 0.15
+SNAPS_RISING_FLOOR = 0.5
 TRENDING_CHANGE = 0.25  # ESPN's daily change in rostered %, in points
 # The codes the sync stores; app.data.sync.INJURY_CODES maps Sleeper's other statuses to O or IR.
 INJURY_STATUSES = {"Q": "Questionable", "D": "Doubtful", "O": "Out", "IR": "Injured reserve"}
@@ -286,6 +290,17 @@ class TagBuilder:
         return {espn_id: change for espn_id, change in rows}
 
 
+def snaps_rising(snaps: list[float]) -> tuple[float, float] | None:
+    """(earlier, recent) snap share when a player's snaps are rising (see SNAPS_RISING_GAIN),
+    from shares in week order; None otherwise, or with too few games to tell."""
+    if len(snaps) <= RECENT_GAMES + 1:
+        return None
+    recent, earlier = mean(snaps[-RECENT_GAMES:]), mean(snaps[:-RECENT_GAMES])
+    if recent - earlier >= SNAPS_RISING_GAIN and recent >= SNAPS_RISING_FLOOR:
+        return earlier, recent
+    return None
+
+
 def player_stat_tags(position: Position, line: SeasonLine) -> list[PlayerTag]:
     """The stat-based tags a season line earns at a position."""
     tags: list[PlayerTag] = []
@@ -363,10 +378,9 @@ def player_stat_tags(position: Position, line: SeasonLine) -> list[PlayerTag]:
             add("full_time", f"{_pct(snap)} of snaps")
         elif 0.20 <= snap < 0.50:
             add("part_time", f"{_pct(snap)} of snaps")
-        if len(line.snaps) > RECENT_GAMES + 1:
-            recent, earlier = mean(line.snaps[-RECENT_GAMES:]), mean(line.snaps[:-RECENT_GAMES])
-            if recent - earlier >= 0.15 and recent >= 0.5:
-                add("snaps_rising", f"{_pct(earlier)} to {_pct(recent)} of snaps")
+        rising = snaps_rising(line.snaps)
+        if rising:
+            add("snaps_rising", f"{_pct(rising[0])} to {_pct(rising[1])} of snaps")
 
     if position in OFFENSE + [K] and games > RECENT_GAMES and ppg > 0:
         recent = mean(line.points[-RECENT_GAMES:])
