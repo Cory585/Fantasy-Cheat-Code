@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS flags (
     owner       TEXT NOT NULL,      -- SHA-256 hex of the profile key
     player_id   TEXT NOT NULL,
     added_at    REAL NOT NULL,      -- unix time
+    note        TEXT,               -- private note, plain text (see app/models/flags.py)
     PRIMARY KEY (owner, player_id)
 );
 """
@@ -83,14 +84,25 @@ def _league(row) -> League:
 COLUMNS = "id, name, slots, roster, created_at, updated_at, version"
 
 
-def add_version_column(conn: sqlite3.Connection) -> None:
-    """Gives a database made before leagues had versions its `version` column. Safe to run
-    more than once, and when another process adds the column at the same moment."""
+def _add_column(conn: sqlite3.Connection, sql: str) -> None:
+    """Runs an `ALTER TABLE ... ADD COLUMN`. Safe to run more than once, and when another
+    process adds the column at the same moment."""
     try:
-        conn.execute("ALTER TABLE leagues ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+        conn.execute(sql)
     except sqlite3.OperationalError as error:
         if "duplicate column" not in str(error).lower():
             raise
+
+
+def add_version_column(conn: sqlite3.Connection) -> None:
+    """Gives a database made before leagues had versions its `version` column."""
+    _add_column(conn, "ALTER TABLE leagues ADD COLUMN version INTEGER NOT NULL DEFAULT 1")
+
+
+def migrate(conn: sqlite3.Connection) -> None:
+    """Brings a database made by an older version of the site up to the current SCHEMA."""
+    add_version_column(conn)
+    _add_column(conn, "ALTER TABLE flags ADD COLUMN note TEXT")
 
 
 class LeagueStore:
@@ -111,7 +123,7 @@ class LeagueStore:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)
             if not self._migrated:
-                add_version_column(conn)
+                migrate(conn)
                 self._migrated = True
         except sqlite3.Error:
             conn.close()
@@ -197,16 +209,22 @@ class LeagueStore:
     def list_flags(self, owner: str) -> list[Flag]:
         """The profile's flagged players, most recently flagged first."""
         rows = self._run(lambda conn: conn.execute(
-            "SELECT player_id, added_at FROM flags WHERE owner = ? ORDER BY added_at DESC, player_id",
+            "SELECT player_id, added_at, note FROM flags WHERE owner = ? ORDER BY added_at DESC, player_id",
             (owner,)).fetchall())
-        return [Flag(player_id=player_id, added=_iso(added)) for player_id, added in rows]
+        return [Flag(player_id=player_id, added=_iso(added), note=note) for player_id, added, note in rows]
 
-    def add_flag(self, owner: str, player_id: str, limit: int) -> list[Flag]:
-        """Flags a player (flagging one twice keeps the first time). The count and the insert
-        share a transaction, so two requests at once can't both slip in under the limit."""
+    def add_flag(self, owner: str, player_id: str, limit: int, note: str | None = None,
+                 set_note: bool = False) -> list[Flag]:
+        """Flags a player (flagging one twice keeps the first time). With `set_note`, the
+        flag's note becomes `note` (None clears it); otherwise a flag's note is kept. The count
+        and the insert share a transaction, so two requests at once can't both slip in under
+        the limit."""
 
         def work(conn):
             if conn.execute("SELECT 1 FROM flags WHERE owner = ? AND player_id = ?", (owner, player_id)).fetchone():
+                if set_note:
+                    conn.execute("UPDATE flags SET note = ? WHERE owner = ? AND player_id = ?",
+                                 (note, owner, player_id))
                 return
             (count,) = conn.execute("SELECT COUNT(*) FROM flags WHERE owner = ?", (owner,)).fetchone()
             if count >= limit:
@@ -216,8 +234,8 @@ class LeagueStore:
                 (self._flags_total,) = conn.execute("SELECT COUNT(*) FROM flags").fetchone()
             if self._flags_total >= self._max_flags_total:
                 raise StoreFull
-            conn.execute("INSERT INTO flags (owner, player_id, added_at) VALUES (?, ?, ?)",
-                         (owner, player_id, time.time()))
+            conn.execute("INSERT INTO flags (owner, player_id, added_at, note) VALUES (?, ?, ?, ?)",
+                         (owner, player_id, time.time(), note if set_note else None))
             self._flags_total += 1
 
         self._run(work)
