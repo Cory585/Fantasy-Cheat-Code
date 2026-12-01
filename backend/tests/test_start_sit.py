@@ -310,3 +310,17 @@ def test_current_week_skips_unscored_games_whose_date_has_passed():
     assert on("2026-11-09") == 9  # Monday night game still to come
     assert on("2026-11-11") == 10  # collected before it finished; the week is over
     assert on("2027-01-30") == 17  # season over: the last week
+
+
+def test_matchup_carries_the_games_environment():
+    from app.services.game_environment import Forecast
+
+    data = matchups()
+    data.schedule["AAA"][WEEK] = Game(WEEK, "SOFT", True, False, 27.0, 3.0, total=48.0, roof="outdoors")
+    data.forecasts = {"AAA": {WEEK: Forecast(False, 30.0, 25.0, 90.0, "2026-11-20T00:00:00+00:00")}}
+    env = advisor(data).evaluate(player("a", week_points=10.0), WEEK).matchup.environment
+    assert env.total == 48.0 and [b.kind for b in env.badges] == ["wind", "snow"]
+    assert env.forecast_at == "2026-11-20T00:00:00+00:00"
+    # Without collected weather or lines: an environment with nothing in it.
+    plain = advisor().evaluate(player("a", week_points=10.0), WEEK).matchup.environment
+    assert plain.total is None and plain.badges == []

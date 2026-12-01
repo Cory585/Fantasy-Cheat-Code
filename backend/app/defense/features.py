@@ -44,6 +44,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from app.defense.scoring import dst_points, points_allowed_score
+from app.services.game_environment import INDOOR_ROOFS
 
 FEATURES = [
     "opp_implied_points", "opp_sack_rate", "opp_proe", "opp_plays_pg", "opp_qb_sack_rate", "opp_qb_int_rate",
@@ -66,7 +67,6 @@ LEAGUE_QB_INT_RATE = 0.023
 LEAGUE_TURNOVER_RATE = 0.021  # interceptions + fumbles lost per offensive play
 TEAM_SCORE_SD = 10.0  # how far a team's score typically lands from its implied points
 OUT_STATUSES = {"Out", "Doubtful"}
-INDOOR_ROOFS = {"dome", "closed"}
 DEFENSIVE_POSITIONS = {"DE", "DT", "NT", "DL", "LB", "ILB", "OLB", "MLB", "CB", "S", "FS", "SS", "DB", "SAF"}
 DEFAULT_WIND = 8.0  # typical outdoor wind when a value is missing
 # Games without a Vegas line (more than a week out) get implied points from

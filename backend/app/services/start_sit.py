@@ -329,6 +329,7 @@ class StartSitAdvisor:
             label=schedule_label(*ranked) if ranked else None,
             implied_total=game.implied_total, implied_rank=implied[0] if implied else None,
             favored_by=game.favored_by,
+            environment=self.matchups.environment(player.team, week),
         )
 
     def _games_left(self, player: Player) -> int:

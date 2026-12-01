@@ -10,7 +10,7 @@ from app.models.player import Player, Position
 from app.models.start_sit import GameStatus
 from app.models.tiers import TierList
 from app.services.start_sit import StartSitAdvisor, StartSitError
-from app.services.tiers import TierService
+from app.services.tiers import TierService, WeekMatchup
 
 router = APIRouter(prefix="/tiers", tags=["tiers"])
 
@@ -36,7 +36,7 @@ def tiers(
     for that week."""
     if horizon == "ros" and week is not None:
         raise ApiError(422, "invalid_week", "Pass week only with horizon=week.")
-    week_points = None
+    week_points = week_game = None
     if horizon == "week":
         try:
             week = advisor.check_week(week)
@@ -56,5 +56,11 @@ def tiers(
                 return provider  # final, but not collected yet: keep them on the list
             return outlook.projection
 
+        def week_game(player: Player) -> WeekMatchup | None:
+            game = advisor.matchups.game(player.team, checked)
+            if game is None:
+                return None
+            return WeekMatchup(game.opponent, game.home, advisor.matchups.environment(player.team, checked))
+
     return service.tiers(None if position == "FLEX" else Position(position), teams, week=week, max_players=depth,
-                         week_points=week_points)
+                         week_points=week_points, week_game=week_game)

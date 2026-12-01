@@ -5,6 +5,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
+from app.models.game_environment import GameEnvironment
 from app.models.player import Player, Position
 
 MIN_COMPARE = 2
@@ -62,6 +63,8 @@ class Matchup(BaseModel):
     implied_total: float | None = None
     implied_rank: int | None = Field(default=None, description="1 = most implied points this week")
     favored_by: float | None = None
+    environment: GameEnvironment | None = Field(
+        default=None, description="Weather and dome badges and the Vegas total (see /start-sit/environment)")
 
 
 class PlayerWeek(BaseModel):

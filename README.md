@@ -8,7 +8,7 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Player finder | `/finder/` | Finds players by tag: slot or outside receiver, deep threat, high target share, red-zone target, workhorse or goal-line back, hot streak, rookie, and more. Searches can be saved on your profile, with how many players are new since |
 | Flagged players | `/flagged/` | Keeps a list of waiver targets (flag them here, in the finder, or on a player's page) with a private note on each, narrowed by the finder's tags or a name/note filter and sorted by how many chosen tags each fits |
 | Injury report | `/injuries/` | This week's injury report with players new to it first, by team, position, week, your lineup, or your flagged players |
-| Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues |
+| Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues; shows each game's weather, dome, and Vegas total, and the week's shootouts and worst weather |
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
 | Defense breakdown | `/defense/` | Ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
 | This week | `/week/` | A checklist for each league: starters who might not play, empty spots, what changed since your last visit, the closest calls, and flagged players on the injury report; prints cleanly |
@@ -24,6 +24,7 @@ Across the site:
 - **Rank colors.** On the Defenses page, each stat bar is shaded by league rank, from blue at the top through yellow to vermillion at the bottom.
 - **Share images.** The trade verdict, a start/sit call, and your lineup each have a Share image button that draws a card (players, verdict, top reasons) to copy into a league chat or download, plus a link that reopens the same result. Cards are drawn in the browser; nothing is uploaded.
 - **Installable and offline.** The site can be installed as an app (home-screen icon, opens without the browser bar). A service worker serves saved pages and public data when the network is down, with a banner saying when they were saved; your leagues and flags are never stored by it.
+- **Data freshness.** Under each page's title, a Data list says when projections were synced and when the injury report, forecasts, and other data were last collected, and calls out anything out of date.
 - **Color-blind-safe palette.** Good and bad are blue and vermillion rather than green and red, positions use the Okabe-Ito colors, and every colored mark also says what it means in text, so nothing depends on telling red from green.
 
 ## Releases
@@ -158,13 +159,14 @@ says its stats aren't available yet.
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | Liveness check |
-| `GET /meta` | Data source (`synced` or `sample`), season, synced weeks, scoring, current week, and whether the sync is from an earlier week (`synced_week`, `stale`) |
+| `GET /meta` | Data source (`synced` or `sample`), season, synced weeks, scoring, current week, whether the sync is from an earlier week (`synced_week`, `stale`), and how fresh each collected dataset is (`data`) |
 | `GET /players?position=RB`, `GET /players/{id}` | Player pool |
 | `GET /players/{id}/profile` | Bio, career and college stats, combine |
 | `GET /tags`, `GET /tags?player={id}` | Player tags (slot receiver, workhorse back, hot streak, ...) with what earns each and who has them |
 | `GET /injuries?week=10` | The week's injury report for fantasy players (latest by default), new injuries first |
 | `POST /trades/analyze` | Trade values for both sides (FLEX and SUPERFLEX spots count) |
 | `GET /start-sit?player=7564&player=6794&week=11` | Who to start, with confidence and reasons |
+| `GET /start-sit/environment?week=11` | The week's games by Vegas total and by weather (wind, rain, snow) |
 | `POST /start-sit/lineup` | Best lineup from a roster for a week |
 | `GET /tiers?position=RB&horizon=week` | Players at a position (or FLEX) grouped into tiers |
 | `GET /draft/plan?teams=12&slot=5&rounds=15` | Your picks and likely targets at each |

@@ -208,16 +208,112 @@ window.PlayerUI = (() => {
     return null;
   }
 
-  // A note under the page title when dataWarning has something to say. Call it as the page
-  // starts: the empty live region goes in right away and the warning is filled in once /meta
-  // arrives (the page's own loadMeta shares the request), so screen readers announce it.
+  // A note under the page title when dataWarning has something to say, then a "Data" list of
+  // when each source was last updated (dataSources). Call it as the page starts: the empty live
+  // region goes in right away and the warning is filled in once /meta arrives (the page's own
+  // loadMeta shares the request), so screen readers announce it.
   async function noteDataStatus() {
     const title = document.querySelector(".masthead-title");
     if (!title || title.querySelector(".data-notice")) return;
     const note = el("p", "data-status data-notice");
     note.setAttribute("role", "status");
     (title.querySelector(".lede") || title.lastElementChild).after(note);
-    note.textContent = dataWarning(await loadMeta()) || "";
+    const meta = await loadMeta();
+    note.textContent = dataWarning(meta) || "";
+    const sources = dataSources(meta);
+    if (sources) note.after(sources);
+  }
+
+  // Each source with when it was last updated: projections (the sync), the injury report (and
+  // its latest week), forecasts, then every other collected dataset. A disclosure, so it costs
+  // one line until opened. Anything out of date says so in words, not only in color. Null with
+  // nothing to list (sample data).
+  function dataSources(meta) {
+    if (!meta || meta.source !== "synced") return null;
+    const data = meta.data || {};
+    const rows = [];
+    // A row only when its time can be read.
+    const add = (label, verb, iso, extra = "", warn = false) => {
+      const when = formatWhen(iso);
+      if (when) rows.push({ label, text: `${verb} ${when}${extra}`, warn });
+    };
+    const synced = Number.isInteger(meta.synced_week) ? ` (week ${meta.synced_week}, may be out of date)` : " (may be out of date)";
+    add("Projections and players", "synced", meta.synced_at, meta.stale ? synced : "", meta.stale);
+    const report = data.injury_report;
+    if (report) {
+      const week = report.latest_week != null ? `, through week ${report.latest_week}` : "";
+      add("Injury report", "collected", report.collected_at,
+        `${week}${report.stale ? " (more than 2 days ago)" : ""}`, report.stale);
+    }
+    add("Weather forecasts", "made", data.weather_at);
+    for (const set of data.datasets || []) {
+      if (set.dataset === "injuries" || set.dataset === "weather") continue; // listed above
+      add(set.label, "collected", set.collected_at);
+    }
+    if (!rows.length) return null;
+    const details = el("details", "data-sources");
+    const summary = el("summary", null, "Data");
+    if (rows.some((r) => r.warn)) summary.append(el("span", "data-sources-warn", " (some out of date)"));
+    const list = el("ul", "data-sources-list");
+    for (const row of rows) {
+      const item = el("li", row.warn ? "is-stale" : null);
+      item.append(el("span", "data-sources-label", `${row.label}: `), row.text);
+      list.append(item);
+    }
+    details.append(summary, list);
+    return details;
+  }
+
+  // ---------- Dates ----------
+
+  // When something happened, in the viewer's time zone: "today 3:10 pm", "yesterday 9:05 am",
+  // "Wed 3:10 pm" within the past week, else "Nov 12" (and for future times). "" for a missing
+  // or unreadable time, so callers can leave the line out.
+  function formatWhen(iso, now = new Date()) {
+    const when = iso ? new Date(iso) : null;
+    if (!when || Number.isNaN(when.getTime())) return "";
+    const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const daysAgo = Math.round((midnight(now) - midnight(when)) / 86400000);
+    const time = when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }).toLowerCase();
+    if (daysAgo === 0) return `today ${time}`;
+    if (daysAgo === 1) return `yesterday ${time}`;
+    if (daysAgo > 1 && daysAgo < 7) return `${when.toLocaleDateString(undefined, { weekday: "short" })} ${time}`;
+    return when.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  // ---------- Games ----------
+
+  // "vs KC · O/U 51.5": who a player plays (`home` true = at home), and the Vegas total if known.
+  function matchupText(opponent, home, environment = null) {
+    if (!opponent) return "";
+    const parts = [`${home ? "vs" : "at"} ${opponent}`];
+    if (environment && environment.total != null) parts.push(`O/U ${environment.total}`);
+    return parts.join(" · ");
+  }
+
+  // Drawn icons for game badges (never emoji), in a 16x16 box, stroked in currentColor.
+  const BADGE_ICONS = {
+    wind: ["M2 6h8a2 2 0 1 0-2-2", "M2 10h11a2 2 0 1 1-2 2", "M2 8h5"],
+    rain: ["M4 9a3 3 0 0 1 .5-6 4 4 0 0 1 7.5 1.5A2.5 2.5 0 0 1 12 9z", "M5 11.5l-1 2", "M8.5 11.5l-1 2", "M12 11.5l-1 2"],
+    snow: ["M8 2v12", "M2.8 5l10.4 6", "M2.8 11l10.4-6", "M6.5 3l1.5 1 1.5-1", "M6.5 13l1.5-1 1.5 1"],
+    dome: ["M2 13h12", "M3 13V9a5 5 0 0 1 10 0v4", "M8 4v9"],
+  };
+
+  // A game's weather and dome badges (from a matchup's `environment`), each an icon plus its
+  // text, with what it means in a tooltip and for screen readers. Null when there are none.
+  function gameBadges(environment) {
+    if (!environment || !environment.badges || !environment.badges.length) return null;
+    const list = el("ul", "game-badges");
+    list.setAttribute("aria-label", "Game conditions");
+    for (const badge of environment.badges) {
+      const item = el("li", `game-badge badge-${badge.kind}`);
+      item.title = badge.detail;
+      const icon = svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", focusable: "false", class: "game-badge-icon" });
+      for (const d of BADGE_ICONS[badge.kind] || []) icon.append(svg("path", { d }));
+      item.append(icon, el("span", null, badge.label), el("span", "visually-hidden", `: ${badge.detail}`));
+      list.append(item);
+    }
+    return list;
   }
 
   function teamLogoUrl(team) {
@@ -470,5 +566,6 @@ window.PlayerUI = (() => {
   return {
     POSITIONS, el, svg, ordinal, plural, request, RequestError, responseError, errorMessage, getJson, messageOf, errorBlock, countdown,
     loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch, matchesQuery, normalize, TEAM_NAMES,
+    matchupText, gameBadges, formatWhen, dataSources,
   };
 })();
