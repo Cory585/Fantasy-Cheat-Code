@@ -590,7 +590,7 @@ stable for clients to branch on:
 | 405 | `method_not_allowed` |
 | 409 | `league_limit`, `league_conflict` |
 | 413 | `payload_too_large` (bodies over 256 KB) |
-| 422 | `invalid_request`, `invalid_trade`, `scoring_unavailable`, `invalid_draft_slot`, `invalid_drafted`, `invalid_start_sit`, `invalid_lineup`, `invalid_week` |
+| 422 | `invalid_request`, `invalid_trade`, `scoring_unavailable`, `invalid_draft_slot`, `invalid_drafted`, `invalid_start_sit`, `invalid_lineup`, `invalid_week`, `too_many_players`, `too_few_players` |
 | 429 | `rate_limited` (with a `Retry-After` header, in seconds) |
 | 500 | `internal_error` (details are logged on the server, never returned) |
 | 502 / 503 / 504 | `upstream_error`, `espn_unavailable`, `service_unavailable`, `leagues_unavailable`, `leagues_full`, `live_draft_busy`, `upstream_timeout` |
@@ -663,6 +663,37 @@ and length-capped, and headshots are only accepted from `a.espncdn.com`.
 | `unavailable` | No ESPN data. `code` is `upstream_busy` or `upstream_error`; `retry_after` is in seconds |
 | `not_found` | ESPN has no athlete with this id (`code: espn_player_not_found`) |
 | `not_applicable` | Team defenses and players without an ESPN id |
+
+### Usage by week
+
+`GET /players/{id}/usage` (the profile's Usage section) is the player's role this season, week
+by week, from the collected database (`app/services/usage.py`, read per request like the bio):
+
+| Field | From | Notes |
+|---|---|---|
+| `snap_pct` | `snap_counts` (by `pfr_id`) | Share of the offense's snaps |
+| `targets`, `target_share` | `player_week_stats` (by `gsis_id`) | Share of the team's targets that same game (summed over the team's players) |
+| `carries`, `carry_share` | `player_week_stats` | Share of the team's carries that same game |
+| `air_yards`, `red_zone_targets`, `red_zone_carries` | `player_game_usage` (play-by-play) | Null where play-by-play isn't collected yet |
+| `points` | `player_week_stats` | In the synced scoring |
+
+Each week is `played`, `missed` (the team played without the player), or `bye` (the team
+didn't play), from the schedule; weeks not yet played aren't listed. `callouts` name rising
+snaps by the Snaps rising tag's own rule (`tags.snaps_rising`: the last 3 games 15+ points above
+earlier, at 50%+), so the chart and the tag agree, plus runs of 3 or more games of rising snap
+share. `available` is false without collected data, and always for kickers and defenses.
+Charts draw missed games and byes as labelled gaps, never zero bars.
+
+### Comparing players
+
+`GET /players/compare?ids=4984&ids=6794` (the page at `/compare/?p=4984&p=6794`) puts 2 to 4
+players side by side, each row from what the rest of the site already computes: rest-of-season
+value (`ValuationService`, as trade values use it), points per game for the season and the last 4
+games played and red-zone touches (from usage), the remaining schedule's rank (outlooks), tags
+(`tags.player_tags`, as `/tags` lists them), injury status, and usage by week. `leaders` names the
+best player in each row (ties share it; a row everyone ties has none). Duplicate ids count once.
+Errors: `422 too_many_players` (a fifth), `422 too_few_players` (fewer than 2 different players),
+`404 player_not_found`.
 
 ## Testing
 

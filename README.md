@@ -14,7 +14,8 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | This week | `/week/` | A checklist for each league: starters who might not play, empty spots, what changed since your last visit, the closest calls, and flagged players on the injury report; prints cleanly |
 | My team | `/team/` | Saves your roster and lineup spots for each league |
 | Profile | `/profile/` | Holds your leagues (up to 10): add, rename, remove, and move them to another device |
-| Player profiles | `/player/?id=…` | Bio, NFL and college stats, and combine results |
+| Player profiles | `/player/?id=…` | Bio, NFL and college stats, combine results, and this season's usage by week (snap, target, and carry share, red-zone touches, points) |
+| Compare players | `/compare/?p=…&p=…` | Two to four players side by side: projection, points per game, red-zone touches, schedule, tags, and weekly usage charts, with the best in each row marked |
 | Tier lists | `/tiers/` | Groups each position (or flex) into tiers where projected points drop sharply, for this week or the rest of the season |
 
 Across the site:
@@ -158,6 +159,8 @@ says its stats aren't available yet.
 | `GET /meta` | Data source (`synced` or `sample`), season, synced weeks, scoring, current week, and whether the sync is from an earlier week (`synced_week`, `stale`) |
 | `GET /players?position=RB`, `GET /players/{id}` | Player pool |
 | `GET /players/{id}/profile` | Bio, career and college stats, combine |
+| `GET /players/{id}/usage` | This season's usage by week, with missed games and byes marked |
+| `GET /players/compare?ids=…&ids=…` | Two to four players side by side |
 | `GET /tags`, `GET /tags?player={id}` | Player tags (slot receiver, workhorse back, hot streak, ...) with what earns each and who has them |
 | `GET /injuries?week=10` | The week's injury report for fantasy players (latest by default), new injuries first |
 | `POST /trades/analyze` | Trade values for both sides (FLEX and SUPERFLEX spots count) |
