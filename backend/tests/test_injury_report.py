@@ -63,6 +63,15 @@ def test_new_injuries_compare_with_the_teams_previous_report(conn):
     assert "qb1" not in week1  # nor is a "Note" with a full practice
 
 
+def test_teams_yet_to_file_carry_their_last_report_into_the_latest_week(conn):
+    reports = build_reports(conn, 2026, PLAYERS)
+    latest = by_id(reports.week(3))
+    # AAA filed weeks 1 and 2 but not 3 yet: its week 2 report stands in, marked as week 2.
+    assert latest["wr1"].week == 2 and latest["rb1"].week == 2 and latest["rb1"].new
+    assert latest["te1"].week == 3
+    assert "wr1" not in by_id(reports.weeks[3])  # the week's own report is unchanged
+
+
 def test_latest_week_adds_synced_long_term_injuries(conn):
     reports = build_reports(conn, 2026, PLAYERS)
     latest = by_id(reports.week(3))
@@ -82,10 +91,11 @@ def test_api(conn):
     app.dependency_overrides[get_injury_reports] = lambda: reports
     body = client.get("/injuries").json()
     assert body["week"] == 3 and body["weeks"] == [1, 2, 3] and body["season"] == 2026
-    assert [p["player_id"] for p in body["players"]] == ["qb1", "te1"]  # most serious first
+    # rb1 is new (from AAA's week 2 report, carried over); then the most serious first.
+    assert [p["player_id"] for p in body["players"]] == ["rb1", "qb1", "wr1", "te1"]
     assert client.get("/injuries?week=2").json()["players"][0] == {
         "player_id": "rb1", "status": None, "practice": "Limited in practice", "injury": "Ankle", "new": True,
-        "last_week": None, "source": "report"}
+        "week": 2, "last_week": None, "source": "report"}
     missing = client.get("/injuries?week=9")
     assert missing.status_code == 404 and missing.json()["code"] == "no_injury_report"
     assert client.get("/injuries?week=0").status_code == 422

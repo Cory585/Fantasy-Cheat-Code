@@ -12,7 +12,7 @@ Without a collected database, that synced status is all there is.
 """
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.models.injuries import InjuryEntry
 from app.models.player import Player, Position
@@ -53,6 +53,9 @@ class InjuryReports:
     season: int | None
     weeks: dict[int, list[InjuryEntry]]
     synced: list[InjuryEntry]  # from the sync's injury status, for players off the latest report
+    # Teams without a report in the latest week yet (they play later, or are on bye) keep their
+    # most recent report in the latest view, so it isn't just the teams that filed first.
+    carried: list[InjuryEntry] = field(default_factory=list)
 
     def latest_week(self) -> int | None:
         return max(self.weeks) if self.weeks else None
@@ -68,6 +71,8 @@ class InjuryReports:
                 # Only long-term statuses: a synced Questionable or Doubtful that's missing from
                 # the report is newer than it, so it isn't "still on the report".
                 listed = {e.player_id for e in entries}
+                entries += [e for e in self.carried if e.player_id not in listed]
+                listed |= {e.player_id for e in self.carried}
                 entries += [e for e in self.synced if e.player_id not in listed and e.status in LONG_TERM]
         return sorted(entries, key=lambda e: (not e.new, SEVERITY.get(e.status, 4), e.player_id))
 
@@ -121,7 +126,17 @@ def build_reports(conn: sqlite3.Connection | None, season: int | None, players: 
                 player_id=player_id, status=row.status, practice=row.practice, injury=row.injury,
                 new=before is not None and earlier is None,
                 last_week=(earlier.status or earlier.practice) if earlier else None,
-                source="report",
+                week=week, source="report",
             ))
         weeks[week] = entries
-    return InjuryReports(season, weeks, synced)
+
+    # A team whose latest report is from an earlier week (it hasn't filed this week's yet, or
+    # is on bye) carries that report into the latest view, if it's from the last two weeks.
+    carried: list[InjuryEntry] = []
+    if weeks:
+        latest = max(weeks)
+        for team, filed in team_weeks.items():
+            last = filed[-1]
+            if last < latest and last >= latest - 2:
+                carried += [e for e in weeks.get(last, []) if team_of.get((last, e.player_id)) == team]
+    return InjuryReports(season, weeks, synced, carried)

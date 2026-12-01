@@ -89,13 +89,24 @@
     renderLeaguePicker();
   }
 
+  // Built once per set of leagues, not on every render: replacing the <select> while someone
+  // is choosing from it would throw their keyboard focus back to the page.
+  let pickerFor = null;
   function renderLeaguePicker() {
     const show = state.show === "lineup" && state.leagues.length > 1;
     els.league.hidden = !show;
     if (!show) {
       els.league.replaceChildren();
+      pickerFor = null;
       return;
     }
+    const key = state.leagues.map((l) => `${l.id}:${l.name}`).join("|");
+    const select = els.league.querySelector("select");
+    if (select && pickerFor === key) {
+      if (state.league) select.value = state.league.id;
+      return;
+    }
+    pickerFor = key;
     els.league.replaceChildren(Store.picker({
       id: "injury-league-select",
       leagues: state.leagues,
@@ -219,6 +230,8 @@
       entry.injury && !/^not injury related/i.test(entry.injury) ? entry.injury : null,
       entry.status && entry.practice ? entry.practice : null,
       entry.source === "status" ? "From the latest injury status" : null,
+      // A team that hasn't filed this week's report yet (or is on bye) shows its last one.
+      entry.week != null && entry.week !== state.report.week ? `From the week ${entry.week} report` : null,
       entry.last_week ? `Last report: ${entry.last_week}` : null,
     ].filter(Boolean);
     details.textContent = parts.join(" · ");
