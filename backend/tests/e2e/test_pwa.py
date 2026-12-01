@@ -57,7 +57,7 @@ def test_profile_data_is_never_saved(sw_page):
     page.reload()
     page.evaluate("fetch('/leagues', {headers: {'X-Profile-Key': LeagueStore.profileKey()}})")
     page.wait_for_timeout(300)
-    saved = page.evaluate("caches.open('fcc-v2').then(c => c.keys()).then(ks => ks.map(r => new URL(r.url).pathname))")
+    saved = page.evaluate("caches.open('fcc-v3').then(c => c.keys()).then(ks => ks.map(r => new URL(r.url).pathname))")
     assert not [path for path in saved if path.startswith(("/leagues", "/flags/", "/flags?"))] and "/flags" not in saved
 
 
@@ -72,3 +72,19 @@ def test_a_server_error_falls_back_to_the_saved_copy(sw_page):
     page.reload()
     expect(page.locator(".tier-player").first).to_be_visible()
     expect(page.locator(".offline-banner")).to_contain_text("Couldn't reach the server")
+    # Once the server answers again, the banner goes.
+    page.context.unroute("**/tiers?*")
+    page.evaluate("fetch('/tiers?position=WR&horizon=ros&teams=12')")
+    expect(page.locator(".offline-banner")).to_be_hidden()
+
+
+def test_pages_are_saved_once_per_path(sw_page):
+    page = sw_page
+    page.goto("/tiers/?pos=RB&h=ros")
+    page.evaluate("navigator.serviceWorker.ready.then(() => true)")
+    for pos in ("RB", "WR", "TE"):
+        page.goto(f"/tiers/?pos={pos}&h=ros")
+        expect(page.locator(".tier-player").first).to_be_visible()
+    saved = page.evaluate("caches.open('fcc-v3').then(c => c.keys()).then(ks => ks.map(r => new URL(r.url)))"
+                          ".then(us => us.filter(u => u.pathname === '/tiers/').map(u => u.search))")
+    assert saved == [""]

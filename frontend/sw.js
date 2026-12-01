@@ -7,7 +7,9 @@
 // offline banner with when the data was saved). Only public, read-only data is saved:
 // anything tied to a profile (leagues, flags) or a live draft always goes to the network.
 
-const CACHE = "fcc-v2";
+const CACHE = "fcc-v3";
+const MAX_DATA = 60; // saved API answers kept; the oldest go first
+const TIMEOUT_MS = 4000; // with a saved copy to fall back on, don't wait longer for the network
 const SHELL = [
   "/", "/start-sit/", "/week/", "/injuries/", "/tiers/", "/finder/", "/flagged/", "/defense/",
   "/draft/", "/team/", "/profile/", "/player/", "/404.html",
@@ -40,44 +42,68 @@ self.addEventListener("activate", (event) => {
 });
 
 const startsWithAny = (path, prefixes) => prefixes.some((p) => path === p || path.startsWith(`${p}/`) || path.startsWith(`${p}?`));
+// Data is saved for these exact paths only (any query): not /players/{id}/profile and the like.
+const isData = (path) => PUBLIC_DATA.includes(path);
 
 function saveable(request, url) {
   if (request.method !== "GET" || url.origin !== self.location.origin) return false;
   if (request.headers.has("X-Profile-Key") || startsWithAny(url.pathname, PRIVATE)) return false;
   if (request.mode === "navigate") return true;
-  if (startsWithAny(url.pathname, PUBLIC_DATA)) return true;
+  if (isData(url.pathname)) return true;
   return /\.(?:js|css|png|svg|webmanifest|html)$/.test(url.pathname);
 }
 
-async function tellPage(clientId, response) {
+async function tellPage(clientId, message) {
   const client = clientId ? await self.clients.get(clientId) : null;
-  client?.postMessage({ type: "offline-copy", savedAt: response.headers.get("Date") });
+  client?.postMessage(message);
+}
+
+// Pages are saved under their path alone (/player/, not /player/?id=...): the query only picks
+// what the page loads, and one copy per path keeps the cache small.
+function keyFor(request) {
+  if (request.mode !== "navigate") return request;
+  const url = new URL(request.url);
+  return url.origin + url.pathname;
+}
+
+// Keep at most MAX_DATA saved API answers.
+async function trim(cache) {
+  const data = (await cache.keys()).filter((r) => isData(new URL(r.url).pathname));
+  for (const old of data.slice(0, Math.max(0, data.length - MAX_DATA))) await cache.delete(old);
 }
 
 async function networkFirst(event) {
   const { request } = event;
+  const clientId = event.resultingClientId || event.clientId;
   const cache = await caches.open(CACHE);
-  const savedCopy = async () => (await cache.match(request))
-    || (request.mode === "navigate" ? cache.match(new URL(request.url).pathname) : null);
-  try {
+  const key = keyFor(request);
+  const saved = await cache.match(key);
+  const useSaved = () => {
+    tellPage(clientId, { type: "offline-copy", savedAt: saved.headers.get("Date") });
+    return saved;
+  };
+  const network = (async () => {
     const response = await fetch(request);
-    if (response.ok && response.type === "basic") cache.put(request, response.clone());
-    // The server answered but couldn't serve it (overloaded, rate limited): the saved copy is
-    // more useful than the error.
-    if (response.status >= 500 || response.status === 429) {
-      const saved = await savedCopy();
-      if (saved) {
-        tellPage(event.resultingClientId || event.clientId, saved);
-        return saved;
-      }
+    if (response.ok && response.type === "basic") {
+      await cache.put(key, response.clone());
+      if (isData(new URL(request.url).pathname)) await trim(cache);
     }
     return response;
+  })();
+  // The network keeps going (and updates the saved copy) even if the timeout wins.
+  event.waitUntil(network.catch(() => {}));
+  try {
+    const response = await (saved
+      ? Promise.race([network, new Promise((resolve) => setTimeout(() => resolve(null), TIMEOUT_MS))])
+      : network);
+    if (!response) return useSaved(); // a slow connection: show the saved copy now
+    // The server answered but couldn't serve it (overloaded, rate limited): the saved copy is
+    // more useful than the error.
+    if ((response.status >= 500 || response.status === 429) && saved) return useSaved();
+    if (response.ok) tellPage(clientId, { type: "fresh" });
+    return response;
   } catch (error) {
-    const saved = await savedCopy();
-    if (saved) {
-      tellPage(event.resultingClientId || event.clientId, saved);
-      return saved;
-    }
+    if (saved) return useSaved();
     if (request.mode === "navigate") {
       return new Response(
         "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'>"

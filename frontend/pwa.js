@@ -26,16 +26,25 @@
       if (banner) banner.hidden = true;
       return;
     }
-    const when = savedAt ? new Date(savedAt) : null;
-    const time = when && !Number.isNaN(when.getTime())
-      ? when.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" }) : null;
+    if (!savedAt) {
+      show("You're offline. Anything you load now may not work until you reconnect.");
+      return;
+    }
+    const when = new Date(savedAt);
+    const time = Number.isNaN(when.getTime()) ? "earlier"
+      : when.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
     show(navigator.onLine
-      ? `Couldn't reach the server: showing data saved ${time ? time : "earlier"}.`
-      : `You're offline: showing data saved ${time ? time : "earlier"}. It updates when you reconnect.`);
+      ? `Couldn't reach the server: showing data saved ${time}.`
+      : `You're offline: showing data saved ${time}. It updates when you reconnect.`);
   }
   navigator.serviceWorker.addEventListener("message", (event) => {
-    if (event.data?.type !== "offline-copy") return;
-    savedAt = event.data.savedAt || savedAt;
+    if (event.data?.type === "offline-copy") {
+      savedAt = event.data.savedAt || savedAt || new Date().toUTCString();
+    } else if (event.data?.type === "fresh") {
+      savedAt = null; // the server is answering again
+    } else {
+      return;
+    }
     update();
   });
   window.addEventListener("offline", update);
