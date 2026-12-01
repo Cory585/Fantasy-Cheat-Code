@@ -516,7 +516,7 @@
     });
     // Every starter has to fit: a big lineup takes both columns and leaves the bench off.
     const half = Math.ceil(starters.length / 2);
-    const columns = starters.length > 8
+    const columns = starters.length > 7
       ? [{ title: "Starters", rows: starters.slice(0, half).map(row) },
         { title: "Starters, continued", rows: starters.slice(half).map(row) }]
       : [{ title: "Starters", rows: starters.map(row) },
@@ -525,6 +525,7 @@
         })) }];
     return {
       headline: `${name}: week ${a.week} lineup`,
+      headlineLines: 1, // a long league name is cut, so the space below fits every starter
       detail: `Projected ${fmt(a.projected_total)} points from ${starters.length} starters.`,
       columns,
       // One closest call leaves room for the whole lineup.

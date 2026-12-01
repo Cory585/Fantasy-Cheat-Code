@@ -122,7 +122,7 @@ window.ShareCard = (() => {
     let y = PAD + 52;
     ctx.fillStyle = c.ink;
     ctx.font = `700 60px ${DISPLAY}`;
-    for (const line of wrap(ctx, card.headline, W - PAD * 2, 2)) {
+    for (const line of wrap(ctx, card.headline, W - PAD * 2, card.headlineLines || 2)) {
       ctx.fillText(line, PAD, y);
       y += 62;
     }
