@@ -254,7 +254,32 @@
     );
     const title = el("h2", null, `Start ${listNames(starters)}`);
     box.append(head, title, el("p", "ss-summary", a.recommendation.summary), confidenceMeter(a));
+    if (window.ShareCard) box.append(window.ShareCard.button(() => compareCard(a, starters, confidence)));
     return box;
+  }
+
+  // The share card for a start/sit call: the call, each player's expected points, and the
+  // top starter's main reasons. The link reopens the same comparison.
+  function compareCard(a, starters, confidence) {
+    const top = a.players.find((pw) => pw.recommended) || a.players[0];
+    const pct = Math.round(a.recommendation.probability * 100);
+    const last = a.players[a.starts - 1].player.name;
+    const next = a.players[a.starts].player.name;
+    return {
+      headline: `Start ${listNames(starters)}`,
+      detail: `${confidence.label}: ${last} outscores ${next} in ${pct}% of simulated weeks.`,
+      columns: [{
+        title: `Week ${a.week}, ${SLOT_NAMES[a.slot] || a.slot} spot: expected points`,
+        rows: a.players.map((pw) => ({
+          label: `${pw.player.name}${pw.recommended ? " (start)" : ""}`,
+          pos: pw.player.position,
+          value: pw.status === "bye" ? "Bye" : fmt(pw.projection),
+        })),
+      }],
+      reasons: (top.reasons || []).filter((r) => r.effect !== "neutral"),
+      filename: "start-sit",
+      link: location.href,
+    };
   }
 
   function confidenceMeter(a) {
@@ -471,8 +496,38 @@
       el("p", "section-note", `Projected ${fmt(a.projected_total)} points from ${a.lineup.filter((s) => s.starter).length} starters.`));
     const edit = el("a", "btn btn-quiet", "Edit team");
     edit.href = `/team/?league=${encodeURIComponent(state.team.id)}`;
-    head.append(title, edit);
+    const actions = el("div", "ss-lineup-actions");
+    if (window.ShareCard) actions.append(window.ShareCard.button(() => lineupCard(a, name)));
+    actions.append(edit);
+    head.append(title, actions);
     return head;
+  }
+
+  // The share card for a lineup: starters by spot and the best of the bench. The link only
+  // reopens it for this profile (leagues are private to it), so the card carries the content.
+  function lineupCard(a, name) {
+    const starters = a.lineup.filter((s) => s.starter);
+    return {
+      headline: `${name}: week ${a.week} lineup`,
+      detail: `Projected ${fmt(a.projected_total)} points from ${starters.length} starters.`,
+      columns: [
+        { title: "Starters", rows: starters.map((s) => ({
+          label: `${s.slot === "SUPERFLEX" ? "SFLEX" : s.slot}  ${s.starter.player.name}`,
+          pos: s.starter.player.position,
+          value: s.starter.status === "bye" ? "Bye" : fmt(s.starter.projection),
+        })) },
+        { title: "Bench", rows: a.bench.slice(0, 8).map((pw) => ({
+          label: pw.player.name, pos: pw.player.position, value: pw.status === "bye" ? "Bye" : fmt(pw.projection),
+        })) },
+      ],
+      reasons: a.close_calls.slice(0, 3).map((index) => {
+        const spot = a.lineup[index];
+        return { text: `Closest call, ${spot.slot}: ${spot.starter.player.name} over ${spot.alternative.player.name} `
+          + `(${Math.round(spot.probability * 100)}%)`, effect: null };
+      }),
+      filename: "lineup",
+      link: location.href,
+    };
   }
 
   // Saved players the pool no longer has (e.g. released) are left out; same wording as My team.

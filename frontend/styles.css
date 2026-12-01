@@ -3452,3 +3452,33 @@ a.tag-pill:hover { border-color: var(--tag); }
   .stepper-btn,
   .slot-stepper .stepper-btn { height: 2.75rem; min-width: 2.75rem; }
 }
+
+/* ---------- Share cards ---------- */
+
+.share-card { margin-top: 0.75rem; }
+.ss-lineup-actions { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; }
+.ss-lineup-actions .share-card { margin-top: 0; }
+.share-card-panel {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  max-width: 36rem;
+}
+.ss-lineup-head .share-card-panel {
+  position: absolute;
+  right: 0;
+  z-index: 20;
+  width: min(36rem, calc(100vw - 2rem));
+  border-color: transparent;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16); /* it floats over the lineup */
+}
+.ss-lineup-head { position: relative; }
+.share-card-panel[hidden] { display: none; }
+.share-card-preview { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.share-card-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.share-card-status { margin: 0; color: var(--muted); font-size: 0.875rem; }
+.share-card-status:empty { display: none; }

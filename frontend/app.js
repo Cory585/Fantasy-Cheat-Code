@@ -639,6 +639,8 @@ function renderAnalysis(analysis) {
   if (balance) result.querySelector(".value-bars").after(balance);
   (balance || result.querySelector(".value-bars")).after(playerBreakdown(analysis));
 
+  if (window.ShareCard) result.querySelector(".verdict").append(window.ShareCard.button(() => tradeCard(analysis)));
+
   if (analysis.warnings.length) {
     const list = document.createElement("ul");
     list.className = "warnings";
@@ -649,6 +651,23 @@ function renderAnalysis(analysis) {
     }
     result.append(list);
   }
+}
+
+// The share card for a trade: what each side gives, and the strongest reasons (the winner's
+// first). The link is this page's URL, which holds the whole trade.
+function tradeCard(analysis) {
+  const { headline, detail } = verdictText(analysis);
+  const columns = SIDES.map((side) => ({
+    title: `${teamName(side)} gives`,
+    rows: analysis[`side_${side}`].gives.map((v) => ({
+      label: v.player.name, pos: v.player.position, value: formatPoints(v.value),
+    })),
+  }));
+  const winner = analysis.verdict === "favors_b" ? "b" : "a";
+  const order = winner === "a" ? ["a", "b"] : ["b", "a"];
+  const reasons = order.flatMap((side) => (analysis[`side_${side}`].reasons || [])
+    .map((r) => ({ text: `${teamName(side)}: ${r.text}`, effect: r.effect })));
+  return { headline, detail, columns, reasons, filename: "trade", link: location.href };
 }
 
 // Show trade value next to each rostered player once the trade has been analyzed.
