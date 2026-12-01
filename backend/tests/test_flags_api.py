@@ -4,9 +4,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_league_store
-from app.data.league_store import LeagueStore, LeagueStoreError
+from app.data.league_store import LeagueStore, LeagueStoreError, owner_for
 from app.main import app, limiter
-from app.models.flags import MAX_FLAGS
+from app.models.flags import MAX_FLAGS, MAX_NOTE
 
 client = TestClient(app)
 
@@ -97,3 +97,84 @@ def test_unflagging_makes_room_under_the_server_wide_cap(key, tmp_path):
     assert client.put("/flags/b", headers=headers(key)).status_code == 503
     assert client.delete("/flags/a", headers=headers(key)).status_code == 204
     assert client.put("/flags/b", headers=headers(key)).status_code == 200
+
+
+def note_of(resp, player_id):
+    return next(f["note"] for f in resp.json()["flags"] if f["player_id"] == player_id)
+
+
+def test_note_saves_edits_and_clears(key):
+    flagged = client.put("/flags/wr1", headers=headers(key), json={"note": "  monitor\n after   bye "})
+    assert flagged.status_code == 200 and note_of(flagged, "wr1") == "monitor after bye"
+
+    # Flagging again without a body keeps the note; a body changes it.
+    assert note_of(client.put("/flags/wr1", headers=headers(key)), "wr1") == "monitor after bye"
+    assert note_of(client.put("/flags/wr1", headers=headers(key), json={"note": "starter"}), "wr1") == "starter"
+    assert note_of(client.get("/flags", headers=headers(key)), "wr1") == "starter"
+
+    for cleared in ({"note": ""}, {"note": "   "}, {"note": None}):
+        client.put("/flags/wr1", headers=headers(key), json={"note": "x"})
+        assert note_of(client.put("/flags/wr1", headers=headers(key), json=cleared), "wr1") is None
+    # A body without `note` (an empty object) leaves it alone.
+    client.put("/flags/wr1", headers=headers(key), json={"note": "keep"})
+    assert note_of(client.put("/flags/wr1", headers=headers(key), json={}), "wr1") == "keep"
+
+
+def test_unflagging_deletes_the_note(key):
+    client.put("/flags/rb1", headers=headers(key), json={"note": "handcuff"})
+    client.delete("/flags/rb1", headers=headers(key))
+    assert note_of(client.put("/flags/rb1", headers=headers(key)), "rb1") is None
+
+
+def test_long_or_unknown_note_fields_are_refused(key):
+    long = client.put("/flags/wr1", headers=headers(key), json={"note": "x" * (MAX_NOTE + 1)})
+    assert long.status_code == 422 and f"up to {MAX_NOTE} characters" in long.text
+    assert client.put("/flags/wr1", headers=headers(key), json={"note": "x" * MAX_NOTE}).status_code == 200
+    assert client.put("/flags/wr1", headers=headers(key), json={"nope": 1}).status_code == 422
+    assert client.put("/flags/wr1", headers=headers(key), json={"note": 5}).status_code == 422
+
+
+def test_note_is_stored_as_plain_text(key):
+    script = '<img src=x onerror="alert(1)">'
+    assert note_of(client.put("/flags/te1", headers=headers(key), json={"note": script}), "te1") == script
+
+
+def test_flags_from_before_notes_get_the_column(tmp_path, key):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE flags (owner TEXT NOT NULL, player_id TEXT NOT NULL, added_at REAL NOT NULL, "
+                 "PRIMARY KEY (owner, player_id))")
+    conn.execute("INSERT INTO flags VALUES (?, 'wr1', 1.0)", (owner_for(key),))
+    conn.commit()
+    conn.close()
+    store = LeagueStore(path)
+    app.dependency_overrides[get_league_store] = lambda: store
+    assert client.get("/flags", headers=headers(key)).json()["flags"][0]["note"] is None
+    assert note_of(client.put("/flags/wr1", headers=headers(key), json={"note": "kept"}), "wr1") == "kept"
+
+
+def test_notes_can_change_at_the_flag_limit(key, no_rate_limits):
+    for i in range(MAX_FLAGS):
+        client.put(f"/flags/p{i}", headers=headers(key))
+    # An existing flag's note still saves; a note on someone new is a new flag, so it's refused.
+    assert note_of(client.put("/flags/p0", headers=headers(key), json={"note": "still fine"}), "p0") == "still fine"
+    full = client.put("/flags/new", headers=headers(key), json={"note": "x"})
+    assert full.status_code == 409 and full.json()["code"] == "flag_limit"
+
+
+def test_a_body_that_isnt_json_is_refused(key):
+    resp = client.put("/flags/wr1", headers={**headers(key), "Content-Type": "application/json"}, content=b"note")
+    assert resp.status_code in (400, 422)
+
+
+def test_store_failure_message_doesnt_name_leagues(key, tmp_path):
+    class Broken(LeagueStore):
+        def _run(self, work):
+            raise LeagueStoreError("disk on fire")
+
+    app.dependency_overrides[get_league_store] = lambda: Broken(tmp_path / "x.db")
+    resp = client.put("/flags/wr1", headers=headers(key))
+    assert resp.json() == {"detail": "Your saved data can't be loaded or saved right now. Try again in a moment.",
+                           "code": "leagues_unavailable"}
