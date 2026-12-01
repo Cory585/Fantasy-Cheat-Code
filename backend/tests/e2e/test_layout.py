@@ -73,7 +73,8 @@ def test_small_controls_have_24px_targets(page):
     assert tip == dot.get_attribute("data-tip")
 
 
-NAV_PAGES = ["/", "/start-sit/", "/defense/", "/tiers/", "/finder/", "/draft/", "/team/", "/profile/"]
+NAV_PAGES = ["/", "/start-sit/", "/defense/", "/injuries/", "/tiers/", "/finder/", "/flagged/", "/draft/", "/week/",
+             "/team/", "/profile/"]
 
 
 @pytest.mark.parametrize("width", [1280, 390])
