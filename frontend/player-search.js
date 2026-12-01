@@ -208,16 +208,54 @@ window.PlayerUI = (() => {
     return null;
   }
 
-  // A note under the page title when dataWarning has something to say. Call it as the page
-  // starts: the empty live region goes in right away and the warning is filled in once /meta
-  // arrives (the page's own loadMeta shares the request), so screen readers announce it.
+  // A note under the page title when dataWarning has something to say, then a "Data" list of
+  // when each source was last updated (dataSources). Call it as the page starts: the empty live
+  // region goes in right away and the warning is filled in once /meta arrives (the page's own
+  // loadMeta shares the request), so screen readers announce it.
   async function noteDataStatus() {
     const title = document.querySelector(".masthead-title");
     if (!title || title.querySelector(".data-notice")) return;
     const note = el("p", "data-status data-notice");
     note.setAttribute("role", "status");
     (title.querySelector(".lede") || title.lastElementChild).after(note);
-    note.textContent = dataWarning(await loadMeta()) || "";
+    const meta = await loadMeta();
+    note.textContent = dataWarning(meta) || "";
+    const sources = dataSources(meta);
+    if (sources) note.after(sources);
+  }
+
+  // Each source with when it was last updated, oldest-first news first: projections (the sync),
+  // the injury report (with each team's latest week), forecasts, and every collected dataset.
+  // A disclosure, so it costs one line until opened. Null with nothing to list (sample data).
+  function dataSources(meta) {
+    if (!meta || meta.source !== "synced") return null;
+    const data = meta.data || {};
+    const rows = [];
+    const add = (label, text, warn = false) => rows.push({ label, text, warn });
+    if (meta.synced_at) add("Projections and players", `synced ${formatWhen(meta.synced_at)}`, meta.stale);
+    const report = data.injury_report;
+    if (report && report.collected_at) {
+      const week = report.latest_week != null ? `, through week ${report.latest_week}` : "";
+      add("Injury report", `collected ${formatWhen(report.collected_at)}${week}`
+        + (report.stale ? " (more than 2 days ago)" : ""), report.stale);
+    }
+    if (data.weather_at) add("Weather forecasts", `made ${formatWhen(data.weather_at)}`);
+    for (const set of data.datasets || []) {
+      if (set.dataset === "injuries" || set.dataset === "weather") continue; // listed above
+      add(set.label, `collected ${formatWhen(set.collected_at)}`);
+    }
+    if (!rows.length) return null;
+    const details = el("details", "data-sources");
+    const summary = el("summary", null, "Data");
+    if (rows.some((r) => r.warn)) summary.append(el("span", "data-sources-warn", " (some out of date)"));
+    const list = el("ul", "data-sources-list");
+    for (const row of rows) {
+      const item = el("li", row.warn ? "is-stale" : null);
+      item.append(el("span", "data-sources-label", `${row.label}: `), row.text);
+      list.append(item);
+    }
+    details.append(summary, list);
+    return details;
   }
 
   // ---------- Dates ----------
@@ -519,6 +557,6 @@ window.PlayerUI = (() => {
   return {
     POSITIONS, el, svg, ordinal, plural, request, RequestError, responseError, errorMessage, getJson, messageOf, errorBlock, countdown,
     loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch, matchesQuery, TEAM_NAMES,
-    matchupText, gameBadges, formatWhen,
+    matchupText, gameBadges, formatWhen, dataSources,
   };
 })();
