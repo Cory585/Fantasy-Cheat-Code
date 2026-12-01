@@ -3,7 +3,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.conftest import XSS_NAME
+from tests.e2e.conftest import XSS_NAME, wait_until
 
 pytestmark = pytest.mark.e2e
 
@@ -117,7 +117,7 @@ def test_slow_older_answer_does_not_replace_a_newer_one(page):
     page.goto("/start-sit/?p=wr1,wr2&week=1")
     expect(page.locator(".ss-verdict")).to_contain_text("Week 1")
     page.click("#week-next")
-    page.wait_for_function("window.__releaseWeek2 !== null")
+    wait_until(page, "window.__releaseWeek2 !== null")
     page.click("#week-next")
     expect(page.locator(".ss-verdict")).to_contain_text("Week 3")
     page.evaluate("window.__releaseWeek2()")
