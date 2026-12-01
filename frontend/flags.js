@@ -13,24 +13,37 @@ window.Flags = (() => {
   const { el } = window.PlayerUI;
   const SVG_NS = "http://www.w3.org/2000/svg";
 
-  let ids = new Set();
+  let ids = new Set(); // most recently flagged first
   let request = null;
+  let loads = 0; // numbers each load, so only the newest one's answer is used
+  let reloadAfterSaves = false;
   const listeners = new Set();
   const buttons = new Map(); // player id -> Set of toggles on the page
   const saving = new Set(); // player ids with a save on its way
 
+  // While a save is on its way the server's list may not have it yet, so a fresh load waits
+  // until every save has finished (see toggleFlag), rather than undoing the change on screen.
   function load({ fresh = false } = {}) {
-    if (!request || fresh) {
-      request = Store.flags.list().then((set) => {
+    if (request && !fresh) return request;
+    if (fresh && saving.size) {
+      reloadAfterSaves = true;
+      return request || Promise.resolve(ids);
+    }
+    const mine = ++loads;
+    const pending = Store.flags.list().then((set) => {
+      if (mine === loads && !saving.size) {
         ids = set;
         syncAll();
-        return ids;
-      });
-      request.catch(() => {
-        request = null; // try again next call
-      });
-    }
-    return request;
+      } else if (saving.size) {
+        reloadAfterSaves = true;
+      }
+      return ids;
+    });
+    pending.catch(() => {
+      if (request === pending) request = null; // try again next call
+    });
+    request = pending;
+    return pending;
   }
 
   const has = (id) => ids.has(id);
@@ -68,6 +81,13 @@ window.Flags = (() => {
     const on = ids.has(id);
     button.setAttribute("aria-pressed", String(on));
     button.querySelector(".flag-label").textContent = on ? "Flagged" : "Flag";
+    // A failed save's mark stays (with its reason) until the player's flag changes some other
+    // way: from another button, the search, or another tab.
+    if (button.classList.contains("has-error") && button.dataset.errorFor === String(on)) {
+      button.title = button.dataset.error;
+      return;
+    }
+    button.classList.remove("has-error");
     button.title = on ? "Flagged as a waiver target. Select to unflag." : "Flag as a waiver target";
   }
 
@@ -106,38 +126,48 @@ window.Flags = (() => {
       return await saveFlag(player, toggle);
     } finally {
       saving.delete(player.id);
+      if (!saving.size && reloadAfterSaves) {
+        reloadAfterSaves = false;
+        load({ fresh: true }).then(notify, () => {});
+      }
     }
   }
 
   async function saveFlag(player, toggle) {
     const wasOn = ids.has(player.id);
-    // Show the change at once; put it back if the save fails.
-    const next = new Set(ids);
-    if (wasOn) next.delete(player.id);
-    else next.add(player.id);
-    ids = next;
+    const place = [...ids].indexOf(player.id); // where an unflagged player goes back if that fails
+    // Show the change at once (a new flag goes first: the list is most recent first), and put
+    // it back if the save fails. Only this player changes: saves of other players may be on
+    // their way, so the server's whole list (which may predate them) never replaces ours here.
+    if (wasOn) {
+      ids = new Set([...ids].filter((id) => id !== player.id));
+    } else {
+      ids = new Set([player.id, ...ids]);
+    }
+    if (toggle) {
+      toggle.classList.remove("has-error");
+      toggle.setAttribute("aria-busy", "true");
+    }
     syncAll();
-    toggle?.setAttribute("aria-busy", "true");
-    toggle?.classList.remove("has-error");
     let failure = null;
     try {
       if (wasOn) await Store.flags.remove(player.id);
-      else ids = await Store.flags.add(player.id);
+      else await Store.flags.add(player.id);
     } catch (error) {
       failure = error;
-      const back = new Set(ids);
-      if (wasOn) back.add(player.id);
-      else back.delete(player.id);
-      ids = back;
+      const order = [...ids].filter((id) => id !== player.id);
+      if (wasOn) order.splice(Math.min(place, order.length), 0, player.id);
+      ids = new Set(order);
     }
     toggle?.removeAttribute("aria-busy");
+    if (failure && toggle) {
+      // Say why next to the button too (its title), not just to screen readers.
+      toggle.classList.add("has-error");
+      toggle.dataset.error = failure.message;
+      toggle.dataset.errorFor = String(wasOn);
+    }
     syncAll();
     if (failure) {
-      // Say why next to the button too (its title), not just to screen readers.
-      if (toggle) {
-        toggle.classList.add("has-error");
-        toggle.title = failure.message;
-      }
       announce(`Couldn't ${wasOn ? "unflag" : "flag"} ${player.name}. ${failure.message}`);
       return failure;
     }
