@@ -17,6 +17,9 @@
   const els = { main: $("week-main"), status: $("week-status"), league: $("week-league"), print: $("week-print") };
   const SEEN_KEY = "fcc.week.seen"; // {leagueId: {week, starters: {spotKey: playerId}}}
   const RISKY = { Q: "Questionable", D: "Doubtful", O: "Out", IR: "Injured reserve" };
+  const RISKY_OUT = new Set(["D", "O", "IR"]);
+  // A name ends a sentence without doubling its period ("Chris Godwin Jr.").
+  const end = (text) => (text.endsWith(".") ? text : `${text}.`);
   const TRENDING = { trending_adds: "Trending adds", snaps_rising: "Snaps rising", hot: "Hot streak" };
   const CONFIDENCE = { confident: "Confident call", lean: "Lean", toss_up: "Toss-up" };
 
@@ -102,12 +105,17 @@
       if (pw.status === "bye") {
         list.append(item("alert", [playerLink(pw.player), ` starts at ${spot.slot} but is on bye, and nobody else fits.`]));
       } else if (status) {
-        const swap = spot.alternative
-          ? [` Have ${spot.alternative.player.name} ready (${spot.alternative.projection.toFixed(1)} expected).`] : [];
+        // A backup only counts if they can play: the API's best bench option may be out too.
+        const alt = spot.alternative;
+        const usable = alt && alt.projection > 0 && !RISKY_OUT.has((alt.player.injury_status || "").toUpperCase());
+        const swap = usable ? [` Have ${alt.player.name} ready (${alt.projection.toFixed(1)} expected).`]
+          : [" Nobody healthy on your bench can fill the spot."];
+        const position = ["FLEX", "SUPERFLEX"].includes(spot.slot) ? pw.player.position : spot.slot;
         list.append(item(status === "Questionable" ? "warn" : "alert",
           [playerLink(pw.player), ` starts at ${spot.slot} but is ${status.toLowerCase()}.`, ...swap],
-          actionLink("Compare", `/start-sit/?mode=compare&p=${encodeURIComponent(pw.player.id)}${
-            spot.alternative ? `,${encodeURIComponent(spot.alternative.player.id)}` : ""}`)));
+          usable
+            ? actionLink("Compare", `/start-sit/?mode=compare&p=${encodeURIComponent(pw.player.id)},${encodeURIComponent(alt.player.id)}`)
+            : actionLink("Find a backup", `/finder/?pos=${encodeURIComponent(position)}`)));
       }
     }
     // Benched players who can't play this week are taking up a roster spot.
@@ -132,11 +140,11 @@
         : "Changes to your lineup show here from your next visit."]));
     } else {
       for (const [key, id] of Object.entries(now)) {
-        const before = seen.starters[key];
+        const before = (seen.starters || {})[key];
         if (before === id || before === undefined) continue;
         const slot = key.split("#")[0];
         const name = (pid) => (pid == null ? "nobody" : state.players.get(pid)?.name || "a player no longer listed");
-        list.append(item("warn", [`${slot}: now ${name(id)}, was ${name(before)}.`]));
+        list.append(item("warn", [end(`${slot}: now ${name(id)}, was ${name(before)}`)]));
       }
       if (!list.children.length) list.append(item("ok", ["Your best lineup hasn't changed."]));
     }
@@ -161,6 +169,7 @@
   }
 
   function flagged(report, tags) {
+    const missing = [report ? null : "the injury report", tags ? null : "trends"].filter(Boolean);
     const box = section("Flagged players", "Your waiver targets on this week's injury report, or trending up.");
     const list = el("ul", "week-list");
     const ids = [...Flags.ids()];
@@ -184,7 +193,12 @@
       const trends = (tags?.players[id] || []).map((t) => TRENDING[t.key]).filter(Boolean);
       if (trends.length) list.append(item("info", [playerLink(player), ` is trending: ${trends.join(", ").toLowerCase()}.`]));
     }
-    if (!list.children.length) list.append(item("ok", [`None of your ${plural(ids.length, "flagged player")} is injured or trending.`]));
+    if (missing.length) {
+      // Don't call it all clear when the data to check against didn't load.
+      list.append(item("info", [`Couldn't load ${missing.join(" or ")}, so this list may be incomplete. Reload to try again.`]));
+    } else if (!list.children.length) {
+      list.append(item("ok", [`None of your ${plural(ids.length, "flagged player")} is injured or trending.`]));
+    }
     box.append(list);
     return box;
   }
@@ -210,6 +224,7 @@
     const link = el("a", "btn btn-cta", linkText);
     link.href = href;
     box.append(el("p", null, message), link);
+    els.status.textContent = "";
     els.main.replaceChildren(box);
     els.main.removeAttribute("aria-busy");
   }
@@ -243,6 +258,7 @@
       ]);
     } catch (error) {
       if (id !== requestId) return;
+      els.status.textContent = "";
       els.main.replaceChildren(errorBlock(error, loadWeek));
       els.main.removeAttribute("aria-busy");
       return;
@@ -266,6 +282,11 @@
       state.leagues = leagues;
       state.league = Store.activeLeague(leagues);
       state.players = players;
+      // A ?league= that isn't one of yours falls back to your active league: say so in the URL.
+      const asked = new URLSearchParams(location.search).get("league");
+      if (asked && state.league?.id !== asked) {
+        history.replaceState(null, "", state.league ? `${location.pathname}?league=${encodeURIComponent(state.league.id)}` : location.pathname);
+      }
       state.week = meta?.current_week ?? null;
     } catch (error) {
       els.main.replaceChildren(errorBlock(error, () => location.reload()));
