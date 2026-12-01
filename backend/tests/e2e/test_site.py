@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.e2e
 
 PAGES = ["/", "/finder/", "/draft/", "/tiers/", "/start-sit/", "/team/", "/profile/", "/player/?id=9221",
-         "/injuries/", "/flagged/", "/week/"]
+         "/injuries/", "/flagged/", "/week/", "/compare/?p=wr1&p=wr2"]
 
 
 @pytest.mark.parametrize("path", PAGES)

@@ -316,6 +316,75 @@ window.PlayerUI = (() => {
     return list;
   }
 
+  // ---------- Weekly charts ----------
+
+  /**
+   * A bar per week, from /players/{id}/usage `weeks`. Weeks without a game for the player or
+   * on bye are gaps marked "Out" or "Bye", never zero bars, and a week with no number (say,
+   * no snap counts yet) is a gap marked "–".
+   *   title    the caption, e.g. "Snap share" (or a player's name, under a measure's heading)
+   *   label    what screen readers hear it as (default: title), e.g. "Jahmyr Gibbs, snap share"
+   *   value    (week) => number or null
+   *   format   (number) => text, e.g. 72%
+   *   max      the top of the scale (default: the highest value), so charts can share one
+   * Returns a <figure>, with the values in its label for screen readers.
+   */
+  function weeklyChart({ weeks, title, label = title, value, format = (v) => String(v), max = null }) {
+    const values = weeks.map((w) => (w.status === "played" ? value(w) : null));
+    const top = max ?? Math.max(...values.filter((v) => v != null), 0);
+    const barWidth = 22;
+    const gap = 6;
+    // Drawn in viewBox units and scaled to fit, so a long season would shrink its text: the
+    // chart grows taller and its text larger with the weeks, keeping both readable.
+    const scale = Math.max(1, weeks.length / 8);
+    const height = 120 * scale;
+    const headroom = 16 * scale;
+    const footer = 30 * scale;
+    const weekSize = 9 * scale;
+    const gapSize = 8 * scale;
+    const width = Math.max(weeks.length * (barWidth + gap), barWidth + gap);
+    const describe = (w, v) => {
+      if (w.status === "bye") return `week ${w.week} bye`;
+      if (w.status === "missed") return `week ${w.week} out`;
+      return `week ${w.week} ${v == null ? "no data" : format(v)}`;
+    };
+    const chart = svg("svg", {
+      viewBox: `0 0 ${width} ${height}`, class: "weekly-chart", role: "img",
+      "aria-label": `${label} by week: ${weeks.map((w, i) => describe(w, values[i])).join(", ")}`,
+    });
+    chart.style.maxWidth = `${width * 1.6}px`;
+    const base = height - footer;
+    chart.append(svg("line", { x1: 0, x2: width, y1: base, y2: base, class: "baseline" }));
+    weeks.forEach((w, i) => {
+      const x = i * (barWidth + gap) + gap / 2;
+      const center = x + barWidth / 2;
+      const v = values[i];
+      const group = svg("g", { class: `weekly-bar is-${w.status}` });
+      group.append(svg("title", {}, describe(w, v).replace(/^week/, "Week")));
+      if (v != null && top > 0) {
+        const barHeight = Math.max(((base - headroom) * v) / top, v > 0 ? 2 : 0);
+        group.append(svg("rect", { x, y: base - barHeight, width: barWidth, height: barHeight, rx: 2 }));
+      } else {
+        const mark = w.status === "bye" ? "Bye" : w.status === "missed" ? "Out" : "–";
+        group.append(svg("text", {
+          x: center, y: base - 4 * scale, "text-anchor": "middle", class: "weekly-gap", "font-size": gapSize,
+        }, mark));
+      }
+      group.append(svg("text", {
+        x: center, y: base + 14 * scale, "text-anchor": "middle", class: "weekly-week", "font-size": weekSize,
+      }, String(w.week)));
+      chart.append(group);
+    });
+    const figure = el("figure", "weekly-figure");
+    const caption = el("figcaption", null, title);
+    const latest = [...values].reverse().find((v) => v != null);
+    if (latest != null) caption.append(el("span", "weekly-latest", ` · latest ${format(latest)}`));
+    figure.append(caption, chart);
+    return figure;
+  }
+
+  const percent = (share) => `${Math.round(share * 100)}%`;
+
   function teamLogoUrl(team) {
     const code = (ESPN_LOGO_CODES[team] || team).toLowerCase();
     return `https://a.espncdn.com/combiner/i?img=/i/teamlogos/nfl/500/${code}.png&w=80&h=80`;
@@ -567,5 +636,6 @@ window.PlayerUI = (() => {
     POSITIONS, el, svg, ordinal, plural, request, RequestError, responseError, errorMessage, getJson, messageOf, errorBlock, countdown,
     loadPlayers, loadMeta, noteDataStatus, copyText, avatar, profileUrl, createSearch, matchesQuery, normalize, TEAM_NAMES,
     matchupText, gameBadges, formatWhen, dataSources,
+    weeklyChart, percent,
   };
 })();

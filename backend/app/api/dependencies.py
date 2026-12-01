@@ -34,6 +34,7 @@ from app.services.player_profile import LocalPlayerData
 from app.services.profiles import ProfileService
 from app.services.freshness import Freshness, load_freshness
 from app.services.matchups import MatchupData, load_matchups
+from app.services.usage import UsageData
 from app.services.outlook import OutlookBuilder
 from app.services import season as calendar
 from app.services.season import parse_date
@@ -486,12 +487,27 @@ def get_local_player_data() -> LocalPlayerData:
     return LocalPlayerData(settings.database_path)
 
 
-def get_trade_analyzer(
+def get_usage_data(data: tuple[MatchupData, dict] = Depends(get_matchups)) -> UsageData:
+    """Players' usage by week, read from the collected database per request (for the synced
+    season and scoring)."""
+    meta = data[1]
+    return UsageData(settings.database_path, _season(meta), _scoring(meta) or ScoringFormat(settings.default_scoring))
+
+
+def get_valuation(
     repo: PlayerRepository = Depends(get_player_repository),
     outlooks: dict[str, PlayerOutlook] = Depends(get_outlooks),
+) -> ValuationService:
+    """Rest-of-season values, as the trade analyzer, tier lists, and comparisons use them."""
+    return ValuationService(repo, outlooks)
+
+
+def get_trade_analyzer(
+    repo: PlayerRepository = Depends(get_player_repository),
+    valuation: ValuationService = Depends(get_valuation),
     data: tuple[MatchupData, dict] = Depends(get_matchups),
 ) -> TradeAnalyzer:
-    return TradeAnalyzer(repo, ValuationService(repo, outlooks), scoring=_scoring(data[1]))
+    return TradeAnalyzer(repo, valuation, scoring=_scoring(data[1]))
 
 
 def _scoring(meta: dict) -> ScoringFormat | None:
@@ -504,9 +520,9 @@ def _scoring(meta: dict) -> ScoringFormat | None:
 
 def get_tier_service(
     repo: PlayerRepository = Depends(get_player_repository),
-    outlooks: dict[str, PlayerOutlook] = Depends(get_outlooks),
+    valuation: ValuationService = Depends(get_valuation),
 ) -> TierService:
-    return TierService(repo.list(), ValuationService(repo, outlooks))
+    return TierService(repo.list(), valuation)
 
 
 _league_store = LeagueStore(settings.league_db_path, max_total=settings.max_stored_leagues,

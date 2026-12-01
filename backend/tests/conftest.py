@@ -21,6 +21,7 @@ from app.api.dependencies import (
     get_player_repository,
     get_profile_service,
     get_stat_tags,
+    get_usage_data,
 )
 from app.data.league_store import LeagueStore
 from app.data.repository import InMemoryPlayerRepository
@@ -31,6 +32,7 @@ from app.services.freshness import Freshness
 from app.services.injury_report import InjuryReports
 from app.services.matchups import MatchupData
 from app.services.player_profile import LocalPlayerData
+from app.services.usage import UsageData
 
 
 class NoNetworkLiveDrafts:
@@ -65,6 +67,7 @@ def use_sample_players(tmp_path):
     app.dependency_overrides[get_stat_tags] = lambda: ({}, None)
     app.dependency_overrides[get_injury_reports] = lambda: InjuryReports(None, {}, [])
     app.dependency_overrides[get_freshness] = lambda: Freshness()
+    app.dependency_overrides[get_usage_data] = lambda: UsageData(None, None)
     limiter.reset()
     yield
     app.dependency_overrides.clear()

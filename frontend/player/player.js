@@ -23,10 +23,14 @@ const els = {
   nflStats: $("nfl-stats"),
   collegeSection: $("college-section"),
   collegeStats: $("college-stats"),
+  usageSection: $("usage-section"),
+  usageHeading: $("usage-heading"),
+  usageCallouts: $("usage-callouts"),
+  usageCharts: $("usage-charts"),
   credit: $("profile-credit"),
 };
 
-const { el, svg } = window.PlayerUI;
+const { el, svg, weeklyChart, percent } = window.PlayerUI;
 
 function formatStat(value) {
   if (value == null) return "–";
@@ -96,6 +100,16 @@ function renderFlag(player) {
   window.Flags.load().catch(() => {}); // shows as unflagged until (or unless) the flags load
 }
 
+// A link to compare this player with others (/compare/), under the flag.
+function renderCompareLink(player) {
+  els.sub.parentElement.querySelector(".profile-compare")?.remove();
+  const line = el("p", "profile-compare");
+  const link = el("a", null, "Compare with other players");
+  link.href = `/compare/?p=${encodeURIComponent(player.id)}`;
+  line.append(link);
+  (els.sub.parentElement.querySelector(".profile-flag") || els.sub).after(line);
+}
+
 function renderHeader(profile) {
   const { player, bio } = profile;
   document.title = `${player.name} | Fantasy Cheat Code`;
@@ -103,6 +117,7 @@ function renderHeader(profile) {
   els.sub.textContent = [player.position, player.team, bio.jersey, bio.status].filter(Boolean).join(", ");
   renderPhoto(profile.headshot_url, player.name);
   renderFlag(player);
+  renderCompareLink(player);
 
   const facts = [
     ["Height", bio.height],
@@ -344,6 +359,7 @@ async function load(id) {
   }
   renderHeader(profile);
   loadTags(id, profile.player.position);
+  loadUsage(id, profile.player.position);
   renderEspnStatus(profile.espn);
   renderCombine(profile.combine, profile.player.position);
   renderStats(els.nflSection, els.nflStats, profile.nfl_stats, profile.player.position);
@@ -376,6 +392,48 @@ async function loadTags(id, position) {
     item.append(link);
     return item;
   }));
+}
+
+// This season's role by week (/players/{id}/usage): snap share, target or carry share, red-zone
+// touches, and points, with games missed and byes marked. Optional: hidden without collected
+// data, for kickers and defenses, and if it fails to load.
+async function loadUsage(id, position) {
+  let usage;
+  try {
+    usage = await PlayerUI.getJson(`/players/${encodeURIComponent(id)}/usage`, "Couldn't load usage");
+  } catch {
+    els.usageSection.hidden = true;
+    return;
+  }
+  if (!usage.available || !usage.weeks.length) {
+    els.usageSection.hidden = true;
+    return;
+  }
+  els.usageHeading.textContent = usage.season ? `Usage, ${usage.season} season` : "Usage this season";
+  els.usageCallouts.replaceChildren(...usage.callouts.map((text) => el("li", null, text)));
+  els.usageCallouts.hidden = usage.callouts.length === 0;
+  els.usageCharts.replaceChildren(...usageCharts(usage.weeks, position));
+  els.usageSection.hidden = false;
+}
+
+// Shares sit on one scale (up to the highest, at least 50%) so target and carry share compare.
+function usageCharts(weeks, position) {
+  const shares = weeks.flatMap((w) => [w.target_share, w.carry_share]).filter((v) => v != null);
+  const shareMax = Math.max(0.5, ...shares);
+  const charts = [weeklyChart({ weeks, title: "Snap share", value: (w) => w.snap_pct, format: percent, max: 1 })];
+  if (position !== "QB") {
+    charts.push(weeklyChart({ weeks, title: "Target share", value: (w) => w.target_share, format: percent, max: shareMax }));
+  }
+  if (position === "RB" || position === "QB") {
+    charts.push(weeklyChart({ weeks, title: "Carry share", value: (w) => w.carry_share, format: percent, max: shareMax }));
+  }
+  charts.push(weeklyChart({
+    weeks, title: "Red-zone touches",
+    value: (w) => (w.red_zone_targets == null && w.red_zone_carries == null ? null
+      : (w.red_zone_targets || 0) + (w.red_zone_carries || 0)),
+  }));
+  charts.push(weeklyChart({ weeks, title: "Fantasy points", value: (w) => w.points, format: (v) => v.toFixed(1) }));
+  return charts;
 }
 
 function init() {
