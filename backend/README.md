@@ -547,7 +547,9 @@ finder can say how many match now and how many are **new since** it was saved. T
 them above its tags (save, open, rename, delete, and Mark seen, which saves the current matches);
 the Flagged page lists them too, as links back into the finder. Filters are validated fields,
 not a raw query string: tag keys (up to 20), `match` (`all` or `any`), `position`, and `query`
-(the finder's name filter, up to 40 characters).
+(the finder's name filter, up to 40 characters). Only the best 1,000 matches are kept with a
+search; one that hit that cap doesn't claim anyone is new, since it can't tell. A search saved
+under rules that have since got stricter is still listed as it was saved.
 
 | Request | Does |
 |---|---|
@@ -557,7 +559,8 @@ not a raw query string: tag keys (up to 20), `match` (`all` or `any`), `position
 | `DELETE /searches/{id}` | Removes it. `204` |
 
 Errors: `401 profile_key_required`, `404 search_not_found`, `409 search_limit` (already 20),
-`422 invalid_search` (filters without players, or the other way round), `503 leagues_unavailable`,
+`422 invalid_search` (filters without players or the other way round, or nothing to change),
+`503 leagues_unavailable`,
 `503 searches_full` (the server holds `MAX_STORED_SEARCHES` across all profiles). Saving,
 renaming, and removing have their own rate limit (`search-edits`, below).
 

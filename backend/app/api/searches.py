@@ -52,6 +52,8 @@ def update_search(search_id: SearchId, body: SearchUpdate, owner: Owner, store: 
     """Rename a saved search, and/or replace its filters and players."""
     if (body.filters is None) != (body.players is None):
         raise ApiError(422, "invalid_search", "Send a search's filters and players together.")
+    if body.name is None and body.filters is None:
+        raise ApiError(422, "invalid_search", "Send a new name, or new filters and players.")
     try:
         search = store.update_search(owner, search_id, name=body.name, filters=body.filters, players=body.players)
     except LeagueStoreError as error:

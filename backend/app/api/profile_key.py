@@ -37,4 +37,6 @@ Store = Annotated[LeagueStore, Depends(get_league_store)]
 def store_unavailable(error: LeagueStoreError) -> ApiError:
     """The 503 for a store that couldn't be read or written. The cause is logged, never sent."""
     log.error("League store failed: %s", error)
-    return ApiError(503, "leagues_unavailable", "Leagues can't be loaded or saved right now. Try again in a moment.")
+    # The code stays `leagues_unavailable` (clients branch on it); the message fits every route.
+    return ApiError(503, "leagues_unavailable",
+                    "Your saved data can't be loaded or saved right now. Try again in a moment.")

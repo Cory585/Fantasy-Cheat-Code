@@ -18,6 +18,8 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from app.models.flags import Flag
 from app.models.league import League
 from app.models.searches import SavedSearch, SearchFilters
@@ -102,10 +104,21 @@ COLUMNS = "id, name, slots, roster, created_at, updated_at, version"
 SEARCH_COLUMNS = "id, name, filters, players, created_at, updated_at"
 
 
+def _search_filters(text: str) -> SearchFilters:
+    """A saved search's filters. One saved under rules that have since got stricter (fewer
+    tags allowed, say) is still read as it was saved, not refused: saving it again applies the
+    new rules."""
+    try:
+        return SearchFilters.model_validate_json(text)
+    except ValidationError:
+        return SearchFilters.model_construct(**json.loads(text))
+
+
 def _search(row) -> SavedSearch:
     search_id, name, filters, players, created, updated = row
-    return SavedSearch(id=search_id, name=name, filters=SearchFilters.model_validate_json(filters),
-                       players=json.loads(players), created=_iso(created), updated=_iso(updated))
+    return SavedSearch(
+        id=search_id, name=name, filters=_search_filters(filters), players=json.loads(players),
+        created=_iso(created), updated=_iso(updated))
 
 
 def _add_column(conn: sqlite3.Connection, sql: str) -> None:
@@ -317,7 +330,7 @@ class LeagueStore:
             conn.execute(
                 "UPDATE searches SET name = ?, filters = ?, players = ?, updated_at = ? WHERE owner = ? AND id = ?",
                 (name if name is not None else old.name,
-                 (filters or old.filters).model_dump_json(),
+                 (filters if filters is not None else old.filters).model_dump_json(),
                  json.dumps(players if players is not None else old.players),
                  time.time(), owner, search_id))
             return conn.execute(f"SELECT {SEARCH_COLUMNS} FROM searches WHERE id = ?", (search_id,)).fetchone()  # noqa: S608 - SEARCH_COLUMNS is a constant

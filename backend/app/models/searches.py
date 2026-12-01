@@ -40,9 +40,13 @@ class SearchFilters(BaseModel):
 
 
 def _clean_name(value: str) -> str:
+    """One line, single spaces, then the length check, so only what's saved counts (as with
+    flag notes)."""
     value = " ".join(value.split())
     if not value:
         raise ValueError("A saved search needs a name.")
+    if len(value) > MAX_SEARCH_NAME:
+        raise ValueError(f"A search's name can be up to {MAX_SEARCH_NAME} characters.")
     return value
 
 
@@ -51,7 +55,7 @@ class SearchInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=MAX_SEARCH_NAME)
+    name: str = Field(min_length=1, max_length=4 * MAX_SEARCH_NAME)  # checked again once cleaned
     filters: SearchFilters
     players: list[PlayerId] = Field(default_factory=list, max_length=MAX_SEARCH_PLAYERS)
 
@@ -67,7 +71,7 @@ class SearchUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str | None = Field(None, min_length=1, max_length=MAX_SEARCH_NAME)
+    name: str | None = Field(None, min_length=1, max_length=4 * MAX_SEARCH_NAME)  # checked again once cleaned
     filters: SearchFilters | None = None
     players: list[PlayerId] | None = Field(None, max_length=MAX_SEARCH_PLAYERS)
 

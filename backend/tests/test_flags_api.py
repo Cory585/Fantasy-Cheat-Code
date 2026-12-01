@@ -153,3 +153,28 @@ def test_flags_from_before_notes_get_the_column(tmp_path, key):
     app.dependency_overrides[get_league_store] = lambda: store
     assert client.get("/flags", headers=headers(key)).json()["flags"][0]["note"] is None
     assert note_of(client.put("/flags/wr1", headers=headers(key), json={"note": "kept"}), "wr1") == "kept"
+
+
+def test_notes_can_change_at_the_flag_limit(key, no_rate_limits):
+    for i in range(MAX_FLAGS):
+        client.put(f"/flags/p{i}", headers=headers(key))
+    # An existing flag's note still saves; a note on someone new is a new flag, so it's refused.
+    assert note_of(client.put("/flags/p0", headers=headers(key), json={"note": "still fine"}), "p0") == "still fine"
+    full = client.put("/flags/new", headers=headers(key), json={"note": "x"})
+    assert full.status_code == 409 and full.json()["code"] == "flag_limit"
+
+
+def test_a_body_that_isnt_json_is_refused(key):
+    resp = client.put("/flags/wr1", headers={**headers(key), "Content-Type": "application/json"}, content=b"note")
+    assert resp.status_code in (400, 422)
+
+
+def test_store_failure_message_doesnt_name_leagues(key, tmp_path):
+    class Broken(LeagueStore):
+        def _run(self, work):
+            raise LeagueStoreError("disk on fire")
+
+    app.dependency_overrides[get_league_store] = lambda: Broken(tmp_path / "x.db")
+    resp = client.put("/flags/wr1", headers=headers(key))
+    assert resp.json() == {"detail": "Your saved data can't be loaded or saved right now. Try again in a moment.",
+                           "code": "leagues_unavailable"}

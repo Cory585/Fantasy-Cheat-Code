@@ -136,3 +136,40 @@ def test_saving_searches_is_rate_limited(key):
     codes = [client.delete("/searches/aaaaaaaaaaaa", headers=headers(key)).status_code for _ in range(15)]
     assert 429 in codes
     limiter.reset()
+
+
+@pytest.mark.parametrize("body", [{}, {"name": None}, {"name": None, "filters": None, "players": None}])
+def test_an_update_with_nothing_to_change_is_refused(key, body):
+    search = client.post("/searches", headers=headers(key), json=RB2).json()
+    resp = client.put(f"/searches/{search['id']}", headers=headers(key), json=body)
+    assert resp.status_code == 422 and resp.json()["code"] == "invalid_search"
+
+
+def test_name_length_counts_what_is_saved(key):
+    spaced = "a" + " " * 45 + "b"  # 47 characters as sent, "a b" once cleaned
+    saved = client.post("/searches", headers=headers(key), json=dict(RB2, name=spaced))
+    assert saved.status_code == 201 and saved.json()["name"] == "a b"
+    too_long = client.post("/searches", headers=headers(key), json=dict(RB2, name="x" * 41))
+    assert too_long.status_code == 422 and "up to 40 characters" in too_long.text
+    renamed = client.put(f"/searches/{saved.json()['id']}", headers=headers(key), json={"name": "  c   d  "})
+    assert renamed.json()["name"] == "c d"
+
+
+def test_a_saved_search_stays_readable_if_the_rules_tighten(key, tmp_path):
+    import json
+    import sqlite3
+
+    store = LeagueStore(tmp_path / "old.db")
+    app.dependency_overrides[get_league_store] = lambda: store
+    search = client.post("/searches", headers=headers(key), json=RB2).json()
+    # As if saved under an older, looser rule: more tags than are allowed today.
+    conn = sqlite3.connect(tmp_path / "old.db")
+    conn.execute("UPDATE searches SET filters = ? WHERE id = ?",
+                 (json.dumps({"tags": [f"t{i}" for i in range(25)], "match": "all", "position": None, "query": ""}),
+                  search["id"]))
+    conn.commit()
+    conn.close()
+    listed = client.get("/searches", headers=headers(key))
+    assert listed.status_code == 200 and len(listed.json()["searches"][0]["filters"]["tags"]) == 25
+    renamed = client.put(f"/searches/{search['id']}", headers=headers(key), json={"name": "kept"})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "kept"
