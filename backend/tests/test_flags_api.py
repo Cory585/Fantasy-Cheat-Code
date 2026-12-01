@@ -88,3 +88,12 @@ def test_server_wide_flag_cap(key, tmp_path):
     assert client.put("/flags/b", headers=headers(other)).status_code == 200
     full = client.put("/flags/c", headers=headers(key))
     assert full.status_code == 503 and full.json()["code"] == "flags_full"
+
+
+def test_unflagging_makes_room_under_the_server_wide_cap(key, tmp_path):
+    store = LeagueStore(tmp_path / "small.db", max_flags_total=1)
+    app.dependency_overrides[get_league_store] = lambda: store
+    assert client.put("/flags/a", headers=headers(key)).status_code == 200
+    assert client.put("/flags/b", headers=headers(key)).status_code == 503
+    assert client.delete("/flags/a", headers=headers(key)).status_code == 204
+    assert client.put("/flags/b", headers=headers(key)).status_code == 200

@@ -98,6 +98,9 @@ class LeagueStore:
         self._path = path
         self._max_total = max_total
         self._max_flags_total = max_flags_total
+        # Flags across every profile, counted once and then kept up to date with each change
+        # (under the lock), so a new flag doesn't count the whole table every time.
+        self._flags_total: int | None = None
         self._lock = threading.Lock()
         self._migrated = False
 
@@ -209,15 +212,21 @@ class LeagueStore:
             if count >= limit:
                 raise FlagLimitReached
             # Profile keys are made by clients, so cap the whole table too, as with leagues.
-            (total,) = conn.execute("SELECT COUNT(*) FROM flags").fetchone()
-            if total >= self._max_flags_total:
+            if self._flags_total is None:
+                (self._flags_total,) = conn.execute("SELECT COUNT(*) FROM flags").fetchone()
+            if self._flags_total >= self._max_flags_total:
                 raise StoreFull
             conn.execute("INSERT INTO flags (owner, player_id, added_at) VALUES (?, ?, ?)",
                          (owner, player_id, time.time()))
+            self._flags_total += 1
 
         self._run(work)
         return self.list_flags(owner)
 
     def remove_flag(self, owner: str, player_id: str) -> bool:
-        return self._run(lambda conn: conn.execute(
-            "DELETE FROM flags WHERE owner = ? AND player_id = ?", (owner, player_id)).rowcount) > 0
+        removed = self._run(lambda conn: conn.execute(
+            "DELETE FROM flags WHERE owner = ? AND player_id = ?", (owner, player_id)).rowcount)
+        if removed and self._flags_total is not None:
+            with self._lock:
+                self._flags_total -= removed
+        return removed > 0
