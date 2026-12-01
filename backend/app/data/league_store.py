@@ -1,4 +1,5 @@
-"""SQLite store of the leagues on each profile (`backend/data/leagues.db`, gitignored).
+"""SQLite store of what's saved on each profile (`backend/data/leagues.db`, gitignored):
+its leagues, flagged players, and saved Player finder searches.
 
 There are no accounts. A profile is a random key the browser makes and keeps; the server
 stores only its SHA-256 (`owner`), and every query is scoped to it. Kept apart from
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from app.models.flags import Flag
 from app.models.league import League
+from app.models.searches import SavedSearch, SearchFilters
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS leagues (
@@ -40,6 +42,17 @@ CREATE TABLE IF NOT EXISTS flags (
     note        TEXT,               -- private note, plain text (see app/models/flags.py)
     PRIMARY KEY (owner, player_id)
 );
+-- Player finder searches saved on a profile (see app/api/searches.py).
+CREATE TABLE IF NOT EXISTS searches (
+    id          TEXT PRIMARY KEY,
+    owner       TEXT NOT NULL,      -- SHA-256 hex of the profile key
+    name        TEXT NOT NULL,
+    filters     TEXT NOT NULL,      -- JSON SearchFilters
+    players     TEXT NOT NULL,      -- JSON [player id] that matched when saved
+    created_at  REAL NOT NULL,      -- unix time
+    updated_at  REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS searches_by_owner ON searches (owner, created_at);
 """
 
 
@@ -67,6 +80,10 @@ class FlagLimitReached(Exception):
     """The profile already has the most flagged players allowed."""
 
 
+class SearchLimitReached(Exception):
+    """The profile already has the most saved searches allowed."""
+
+
 def owner_for(profile_key: str) -> str:
     return hashlib.sha256(profile_key.encode()).hexdigest()
 
@@ -82,6 +99,13 @@ def _league(row) -> League:
 
 
 COLUMNS = "id, name, slots, roster, created_at, updated_at, version"
+SEARCH_COLUMNS = "id, name, filters, players, created_at, updated_at"
+
+
+def _search(row) -> SavedSearch:
+    search_id, name, filters, players, created, updated = row
+    return SavedSearch(id=search_id, name=name, filters=SearchFilters.model_validate_json(filters),
+                       players=json.loads(players), created=_iso(created), updated=_iso(updated))
 
 
 def _add_column(conn: sqlite3.Connection, sql: str) -> None:
@@ -106,10 +130,12 @@ def migrate(conn: sqlite3.Connection) -> None:
 
 
 class LeagueStore:
-    def __init__(self, path: Path, max_total: int = 100_000, max_flags_total: int = 1_000_000):
+    def __init__(self, path: Path, max_total: int = 100_000, max_flags_total: int = 1_000_000,
+                 max_searches_total: int = 200_000):
         self._path = path
         self._max_total = max_total
         self._max_flags_total = max_flags_total
+        self._max_searches_total = max_searches_total
         # Flags across every profile, counted once and then kept up to date with each change
         # (under the lock), so a new flag doesn't count the whole table every time.
         self._flags_total: int | None = None
@@ -248,3 +274,57 @@ class LeagueStore:
             with self._lock:
                 self._flags_total -= removed
         return removed > 0
+
+    # ---------- Saved searches ----------
+
+    def list_searches(self, owner: str) -> list[SavedSearch]:
+        """The profile's saved searches, oldest first."""
+        rows = self._run(lambda conn: conn.execute(
+            f"SELECT {SEARCH_COLUMNS} FROM searches WHERE owner = ? ORDER BY created_at, id", (owner,)).fetchall())  # noqa: S608 - SEARCH_COLUMNS is a constant
+        return [_search(row) for row in rows]
+
+    def create_search(self, owner: str, name: str, filters: SearchFilters, players: list[str],
+                      limit: int) -> SavedSearch:
+        """Saves a search. The count and the insert share a transaction, as with leagues."""
+
+        def work(conn):
+            (count,) = conn.execute("SELECT COUNT(*) FROM searches WHERE owner = ?", (owner,)).fetchone()
+            if count >= limit:
+                raise SearchLimitReached
+            (total,) = conn.execute("SELECT COUNT(*) FROM searches").fetchone()
+            if total >= self._max_searches_total:
+                raise StoreFull
+            now = time.time()
+            search_id = secrets.token_urlsafe(9)
+            conn.execute("INSERT INTO searches (id, owner, name, filters, players, created_at, updated_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                         (search_id, owner, name, filters.model_dump_json(), json.dumps(players), now, now))
+            return conn.execute(f"SELECT {SEARCH_COLUMNS} FROM searches WHERE id = ?", (search_id,)).fetchone()  # noqa: S608 - SEARCH_COLUMNS is a constant
+
+        return _search(self._run(work))
+
+    def update_search(self, owner: str, search_id: str, name: str | None = None,
+                      filters: SearchFilters | None = None, players: list[str] | None = None) -> SavedSearch | None:
+        """Changes a saved search's name and/or filters and players (None if it isn't on the
+        profile). What's left as None stays as it is."""
+
+        def work(conn):
+            current = conn.execute(
+                f"SELECT {SEARCH_COLUMNS} FROM searches WHERE owner = ? AND id = ?", (owner, search_id)).fetchone()  # noqa: S608 - SEARCH_COLUMNS is a constant
+            if current is None:
+                return None
+            old = _search(current)
+            conn.execute(
+                "UPDATE searches SET name = ?, filters = ?, players = ?, updated_at = ? WHERE owner = ? AND id = ?",
+                (name if name is not None else old.name,
+                 (filters or old.filters).model_dump_json(),
+                 json.dumps(players if players is not None else old.players),
+                 time.time(), owner, search_id))
+            return conn.execute(f"SELECT {SEARCH_COLUMNS} FROM searches WHERE id = ?", (search_id,)).fetchone()  # noqa: S608 - SEARCH_COLUMNS is a constant
+
+        row = self._run(work)
+        return _search(row) if row else None
+
+    def delete_search(self, owner: str, search_id: str) -> bool:
+        return self._run(lambda conn: conn.execute(
+            "DELETE FROM searches WHERE owner = ? AND id = ?", (owner, search_id)).rowcount) > 0

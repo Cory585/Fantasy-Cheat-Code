@@ -8,7 +8,22 @@ from fastapi import FastAPI, Request
 from starlette.middleware.gzip import GZipMiddleware
 
 from app.api import dependencies
-from app.api import defenses, draft, errors, flags, injuries, leagues, live_draft, meta, players, start_sit, tags, tiers, trades
+from app.api import (
+    defenses,
+    draft,
+    errors,
+    flags,
+    injuries,
+    leagues,
+    live_draft,
+    meta,
+    players,
+    searches,
+    start_sit,
+    tags,
+    tiers,
+    trades,
+)
 from app.api.errors import error_response
 from app.api.static import SiteFiles
 from app.api.security import add_security_headers
@@ -54,6 +69,10 @@ def _is_flags(path: str) -> bool:
     return path.startswith("/flags/")
 
 
+def _is_searches(path: str) -> bool:
+    return path == "/searches" or path.startswith("/searches/")
+
+
 # Page loads fetch a handful of assets, so the general limit is generous. Endpoints that
 # trigger requests to outside providers get their own, much smaller, bucket. Making and
 # removing leagues writes to the server's storage, so it gets the strictest bucket; saving
@@ -68,6 +87,9 @@ limiter = RateLimiter(
         Rule("league-edits", burst=60, per_second=1, matches=_is_leagues, methods=frozenset({"PUT"})),
         # Flagging and unflagging players: one click each, so the same room as roster edits.
         Rule("flag-edits", burst=60, per_second=1, matches=_is_flags, methods=frozenset({"PUT", "DELETE"})),
+        # Saving, renaming, and removing searches: occasional clicks, so a smaller bucket.
+        Rule("search-edits", burst=30, per_second=0.5, matches=_is_searches,
+             methods=frozenset({"POST", "PUT", "DELETE"})),
         # Connecting a live draft reads ESPN and holds the league's cookies in memory.
         Rule("live-draft-start", burst=6, per_second=0.05,
              matches=lambda path: path == "/draft/live", methods=frozenset({"POST"})),
@@ -177,6 +199,7 @@ app.include_router(defenses.router)
 app.include_router(tiers.router)
 app.include_router(leagues.router)
 app.include_router(flags.router)
+app.include_router(searches.router)
 app.include_router(tags.router)
 app.include_router(injuries.router)
 

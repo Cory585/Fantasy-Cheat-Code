@@ -4,8 +4,8 @@ There are no accounts. Each request names its profile with an `X-Profile-Key` he
 key the browser makes and keeps; see app/data/league_store.py). Being a custom header, it can't
 be sent by another site's form or image tag, and it stays out of URLs and access logs.
 
-Routes that use it: /leagues (app/api/leagues.py) and /flags (app/api/flags.py). They all
-live in the same store, `leagues.db`.
+Routes that use it: /leagues (app/api/leagues.py), /flags (app/api/flags.py), and /searches
+(app/api/searches.py). They all live in the same store, `leagues.db`.
 """
 
 import logging
