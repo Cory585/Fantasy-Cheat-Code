@@ -1,0 +1,11 @@
+{
+  "league_id": "1048576000000000000",
+  "name": "Group  Chat   League",
+  "season": "2026",
+  "status": "in_season",
+  "sport": "nfl",
+  "total_rosters": 4,
+  "roster_positions": ["QB", "RB", "RB", "WR", "WR", "TE", "FLEX", "SUPER_FLEX", "K", "DEF", "BN", "BN", "BN", "IR", "DL"],
+  "scoring_settings": {"rec": 0.5, "pass_td": 4.0, "rush_yd": 0.1},
+  "settings": {"playoff_week_start": 15, "playoff_teams": 4, "playoff_round_type": 1, "waiver_type": 0, "num_teams": 4}
+}

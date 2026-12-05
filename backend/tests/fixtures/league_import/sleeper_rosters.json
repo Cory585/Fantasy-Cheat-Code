@@ -1,0 +1,6 @@
+[
+  {"roster_id": 2, "owner_id": "222", "players": ["qb1", "wr1", "PIT", "9999"], "starters": ["qb1", "wr1", "PIT"], "reserve": ["9999"], "settings": {"waiver_position": 3}},
+  {"roster_id": 1, "owner_id": "111", "players": ["rb1", "rb2", "te1", "rb1"], "starters": ["rb1", "rb2", "te1"], "reserve": null, "settings": {"waiver_position": 1}},
+  {"roster_id": 3, "owner_id": null, "players": null, "settings": {"waiver_position": 4}},
+  {"roster_id": 4, "owner_id": "444", "players": ["k1"], "settings": {}}
+]
