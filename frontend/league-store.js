@@ -170,6 +170,15 @@ window.LeagueStore = (() => {
   }
 
   // Keep only well-formed values, so a hand-edited entry can't break a request.
+  // The server's rule (app/models/league.py): 1 to 4 weeks, in order, within the regular season.
+  const MAX_PLAYOFF_WEEKS = 4;
+  const LAST_WEEK = 18;
+  function validPlayoffWeeks(weeks) {
+    if (!Array.isArray(weeks) || weeks.length !== 2 || !weeks.every(Number.isInteger)) return false;
+    const [first, last] = weeks;
+    return first >= 1 && last <= LAST_WEEK && last >= first && last - first < MAX_PLAYOFF_WEEKS;
+  }
+
   function clean(raw) {
     const league = { name: "", slots: { ...DEFAULT_SLOTS }, roster: [] };
     if (!raw || typeof raw !== "object") return league;
@@ -185,9 +194,7 @@ window.LeagueStore = (() => {
         .slice(0, MAX_ROSTER);
     }
     const weeks = raw.settings?.playoff_weeks;
-    if (Array.isArray(weeks) && weeks.length === 2 && weeks.every(Number.isInteger)) {
-      league.settings = { playoff_weeks: [weeks[0], weeks[1]] };
-    }
+    if (validPlayoffWeeks(weeks)) league.settings = { playoff_weeks: [weeks[0], weeks[1]] };
     return league;
   }
 
@@ -408,6 +415,6 @@ window.LeagueStore = (() => {
     searches,
     SLOTS, DEFAULT_SLOTS, DEFAULT_PLAYOFF_WEEKS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
     profileKey, useProfileKey, isValidKey, isPersistent: () => (profileKey(), persistent),
-    list, create, save, remove, clean, playoffWeeks, activeLeague, setActive, hasTeam, onChange, picker,
+    list, create, save, remove, clean, playoffWeeks, validPlayoffWeeks, activeLeague, setActive, hasTeam, onChange, picker,
   };
 })();

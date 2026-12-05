@@ -45,8 +45,9 @@
     state.horizon = state.horizonChosen ? horizon : null;
     const teams = Number(params.get("teams"));
     state.teams = TEAM_OPTIONS.includes(teams) ? teams : 12;
-    const weeks = WEEKS_PATTERN.exec(params.get("po") || "");
-    state.playoffs = weeks ? [Number(weeks[1]), Number(weeks[2])] : null;
+    const match = WEEKS_PATTERN.exec(params.get("po") || "");
+    const weeks = match ? [Number(match[1]), Number(match[2])] : null;
+    state.playoffs = Store.validPlayoffWeeks(weeks) ? weeks : null;
   }
 
   function writeUrl() {
@@ -72,15 +73,21 @@
     }
   }
 
-  // The active league's playoff weeks, or the usual 15-17 without leagues.
-  async function leaguePlayoffWeeks() {
-    try {
-      const { leagues } = await Store.list();
-      return Store.playoffWeeks(Store.activeLeague(leagues) || {});
-    } catch {
-      return Store.DEFAULT_PLAYOFF_WEEKS;
-    }
+  // The active league's playoff weeks, or the usual 15-17 without leagues. Asked for only once
+  // playoff matchups are turned on, so visitors who never use them don't touch the league store.
+  let weeksRequest = null;
+  function leaguePlayoffWeeks() {
+    weeksRequest ??= (async () => {
+      try {
+        const { leagues } = await Store.list();
+        return Store.playoffWeeks(Store.activeLeague(leagues) || {});
+      } catch {
+        return Store.DEFAULT_PLAYOFF_WEEKS;
+      }
+    })();
+    return weeksRequest;
   }
+  let toggles = 0; // id of the latest Show/Hide click, so a slow league lookup can't undo a later one
 
   const weeksText = ([a, b]) => (a === b ? `Week ${a}` : `Weeks ${a}–${b}`);
 
@@ -94,12 +101,15 @@
     for (const game of schedule.games) {
       if (!game.opponent) {
         const chip = el("span", "chip chip-hard", `W${game.week} bye`);
+      chip.append(el("span", "visually-hidden", ", no game"));
         chip.title = `On bye in week ${game.week}`;
         line.append(chip);
         continue;
       }
       const tone = game.grade === "easy" ? " chip-easy" : game.grade === "hard" ? " chip-hard" : "";
       const chip = el("span", `chip${tone}`, `W${game.week} ${game.home ? "vs" : "@"} ${game.opponent}`);
+      // The grade is in the color; say it too, for screen readers (and the title for hover).
+      if (game.grade) chip.append(el("span", "visually-hidden", `, ${game.grade}`));
       chip.title = game.rank
         ? `Week ${game.week}: ${game.opponent} allows the ${ordinal(game.rank)} most fantasy points to ${what} of ${game.teams} (${game.grade}).`
         : `Week ${game.week}: ${game.home ? "vs" : "at"} ${game.opponent}`;
@@ -272,17 +282,34 @@
       const button = event.target.closest("button[data-playoffs]");
       if (!button) return;
       const on = button.dataset.playoffs === "on";
-      if (on === Boolean(state.playoffs)) return;
-      state.playoffs = on ? await leaguePlayoffWeeks() : null;
-      if (on) els.playoffsOn.textContent = weeksText(state.playoffs);
+      const id = ++toggles;
+      if (!on) {
+        if (!state.playoffs) return;
+        state.playoffs = null;
+        load();
+        return;
+      }
+      if (state.playoffs) return;
+      const weeks = await leaguePlayoffWeeks();
+      if (id !== toggles) return; // Hide was clicked while the weeks loaded
+      state.playoffs = weeks;
+      els.playoffsOn.textContent = weeksText(weeks);
+      load();
+    });
+    // The active league's playoff weeks changed (on My team, in another tab): follow them.
+    Store.onChange(async () => {
+      weeksRequest = null;
+      if (!state.playoffs) return;
+      const id = ++toggles;
+      const weeks = await leaguePlayoffWeeks();
+      if (id !== toggles || !state.playoffs || weeks.join("-") === state.playoffs.join("-")) return;
+      state.playoffs = weeks;
+      els.playoffsOn.textContent = weeksText(weeks);
       load();
     });
     $("tier-controls").addEventListener("submit", (event) => event.preventDefault());
 
     if (state.playoffs) els.playoffsOn.textContent = weeksText(state.playoffs);
-    else leaguePlayoffWeeks().then((weeks) => {
-      if (!state.playoffs) els.playoffsOn.textContent = weeksText(weeks);
-    });
     renderControls();
     noteDataStatus(); // shares the /meta request with defaultHorizon
     if (!state.horizon) state.horizon = await defaultHorizon();

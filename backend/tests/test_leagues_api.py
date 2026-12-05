@@ -289,3 +289,17 @@ def test_store_adds_settings_to_an_older_database(tmp_path):
     old = store.get("me", "old-league")
     assert old.version == 4 and old.settings.playoff_weeks == (15, 17)
     assert store.update("me", "old-league", "New", {}, [], expected_version=4).version == 5
+
+
+def test_settings_that_no_longer_validate_read_as_the_defaults(tmp_path):
+    import sqlite3
+
+    store = LeagueStore(tmp_path / "leagues.db")
+    league = store.create("me", "Old", {}, [], 10)
+    conn = sqlite3.connect(tmp_path / "leagues.db")
+    conn.execute("UPDATE leagues SET settings = ?", ('{"playoff_weeks": [17, 21], "retired": true}',))
+    conn.commit()
+    conn.close()
+    assert store.get("me", league.id).settings.playoff_weeks == (15, 17)
+    # Saving without settings keeps what's stored; the page sends the defaults it was shown.
+    assert store.update("me", league.id, "Old", {}, []).settings.playoff_weeks == (15, 17)
