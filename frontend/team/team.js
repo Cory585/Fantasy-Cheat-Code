@@ -23,7 +23,10 @@
     results: $("team-results"),
     roster: $("team-roster"),
     toLineup: $("to-lineup"),
+    playoffs: $("playoff-weeks"),
   };
+  // Common fantasy playoff stretches; a league saved with another one keeps it as an option.
+  const PLAYOFF_CHOICES = [[14, 16], [15, 17], [16, 18], [14, 17], [15, 18]];
   const SLOT_LABELS = { FLEX: "FLEX (RB/WR/TE)", SUPERFLEX: "SUPERFLEX (QB/RB/WR/TE)" };
   const SAVE_DELAY = 600;
   const NEW_LEAGUE_NAME = "My league";
@@ -52,6 +55,7 @@
     name: team.name.trim() || savedName || NEW_LEAGUE_NAME,
     slots: { ...team.slots },
     roster: [...team.roster],
+    ...(team.settings ? { settings: { ...team.settings } } : {}),
   });
 
   function say(message, isError = false) {
@@ -156,8 +160,22 @@
     writeUrl();
     renderPicker();
     renderSteppers();
+    renderPlayoffs();
     renderRoster();
     renderLink();
+  }
+
+  function renderPlayoffs() {
+    const [first, last] = Store.playoffWeeks(team);
+    const choices = PLAYOFF_CHOICES.some(([a, b]) => a === first && b === last)
+      ? PLAYOFF_CHOICES : [...PLAYOFF_CHOICES, [first, last]];
+    els.playoffs.replaceChildren(...choices.map(([a, b]) => {
+      const option = el("option", null, a === b ? `Week ${a}` : `Weeks ${a}–${b}`);
+      option.value = `${a}-${b}`;
+      return option;
+    }));
+    els.playoffs.value = `${first}-${last}`;
+    els.playoffs.disabled = !loaded;
   }
 
   function renderPicker() {
@@ -328,6 +346,11 @@
       const button = event.target.closest("button[data-slot]");
       if (button && !button.disabled) changeSlot(button.dataset.slot, Number(button.dataset.step));
     });
+    els.playoffs.addEventListener("change", () => {
+      const [first, last] = els.playoffs.value.split("-").map(Number);
+      team.settings = { ...team.settings, playoff_weeks: [first, last] };
+      persist(`Playoff weeks set to ${first}–${last}.`);
+    });
     els.reset.addEventListener("click", () => {
       team.slots = { ...Store.DEFAULT_SLOTS };
       renderSteppers();
@@ -393,6 +416,7 @@
   // until there are players to find).
   function renderEditing() {
     els.name.disabled = !loaded;
+    els.playoffs.disabled = !loaded;
     els.reset.disabled = !loaded;
     els.search.disabled = !loaded || !playersReady;
     renderSteppers();
