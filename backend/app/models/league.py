@@ -1,11 +1,12 @@
 """A league on someone's profile: their team in it (name, lineup spots, roster, settings)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.config import REGULAR_SEASON_END_WEEK
 from app.models.start_sit import MAX_ROSTER, MAX_SLOT_COUNT, LineupSlot
+from app.models.trade import MAX_TEAMS, ScoringFormat
 
 MAX_LEAGUES = 10
 MAX_NAME = 40
@@ -33,6 +34,8 @@ class LeagueSettings(BaseModel):
     playoff_weeks: tuple[Week, Week] = Field(
         default=DEFAULT_PLAYOFF_WEEKS,
         description=f"First and last week of the fantasy playoffs, 1 to {MAX_PLAYOFF_WEEKS} weeks long")
+    scoring: ScoringFormat | None = Field(default=None, description="Points per reception; None if not set")
+    teams: int | None = Field(default=None, ge=2, le=MAX_TEAMS, description="Teams in the league; None if not set")
 
     @model_validator(mode="after")
     def _check_playoffs(self) -> "LeagueSettings":
@@ -76,9 +79,39 @@ class League(BaseModel):
     slots: dict[str, int]
     roster: list[str]
     settings: LeagueSettings = Field(default_factory=LeagueSettings)
+    imported: "LeagueImport | None" = Field(
+        default=None, description="Where the league was imported from, if it was (see POST /leagues/{id}/import)")
     created: str = Field(description="ISO 8601, UTC")
     updated: str = Field(description="ISO 8601, UTC")
     version: int = Field(default=1, description="Goes up by one with each save; send it back in If-Match")
+
+
+Provider = Literal["sleeper", "espn"]
+
+
+class UnmatchedPlayer(BaseModel):
+    """A player on the imported roster who isn't in our player pool, so isn't on the league."""
+
+    provider_id: str
+    name: str | None = Field(default=None, description="As the provider names him (Sleeper rosters list only ids)")
+    position: str | None = None
+    team: str | None = None
+
+
+class LeagueImport(BaseModel):
+    """Where an imported league came from, so it can be synced again."""
+
+    provider: Provider
+    league_id: str = Field(description="The provider's league id")
+    season: int
+    team_id: str = Field(description="The provider's id for your team in the league")
+    team_name: str
+    league_name: str
+    synced: str = Field(description="When it was last imported, ISO 8601, UTC")
+    unmatched: list[UnmatchedPlayer] = Field(default_factory=list)
+
+
+League.model_rebuild()
 
 
 class LeagueList(BaseModel):
