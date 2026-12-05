@@ -45,11 +45,14 @@ def test_grades_ranks_and_byes():
     assert d11.rank == 1 and d11.grade == Grade.EASY and d11.factor == 1.3
     assert wr["D00"].rank == 12 and wr["D00"].grade == Grade.HARD  # faces D11, the stingiest
 
-    # A bye is listed and skipped in the average.
+    # A bye is listed and counts as nothing: the most generous opponent twice doesn't make up
+    # for a playoff week off, so the team isn't ranked easiest.
     data = matchups(D05={15: Game(15, "D00", True, False), 17: Game(17, "D00", True, False)})
-    d05 = playoff_schedules(data, positions=[Position.WR])[Position.WR]["D05"]
+    wr = playoff_schedules(data, positions=[Position.WR])[Position.WR]
+    d05 = wr["D05"]
     assert d05.byes == [16] and d05.games[1].opponent is None and d05.games[1].grade is None
-    assert d05.factor == 1.3
+    assert d05.factor == round(2.6 / 3, 3)
+    assert d05.rank > 6 and wr["D11"].rank == 1
 
 
 def test_custom_weeks_and_no_schedule():
@@ -64,9 +67,9 @@ def test_tags_band_and_bye_rule():
     data = matchups(D10={15: Game(15, "D01", True, False), 17: Game(17, "D01", True, False)})
     wr = playoff_schedules(data)[Position.WR]
     assert playoff_tag(wr["D11"]) == ("easy_playoffs", "#1 easiest of 12, weeks 15-17")
-    # D10 has a top-5 schedule but a week-16 bye, so it isn't easy.
-    assert wr["D10"].rank <= 5 and wr["D10"].byes == [16]
-    assert playoff_tag(wr["D10"]) is None
+    # D10 faces the 2nd most generous defense twice, but its week-16 bye makes it tough.
+    assert wr["D10"].byes == [16]
+    assert playoff_tag(wr["D10"]) == ("tough_playoffs", f"#{13 - wr['D10'].rank} hardest of 12, weeks 15-17 (bye in week 16)")
     tough = playoff_tag(wr["D00"])
     assert tough == ("tough_playoffs", "#1 hardest of 12, weeks 15-17")
     assert playoff_tag(wr["D05"]) is None  # middle of the pack
@@ -94,8 +97,9 @@ def test_invalid_playoff_weeks():
     for weeks in ("17-15", "13-17", "0-2", "17-19"):
         resp = client.get("/tiers", params={"position": "WR", "playoff_weeks": weeks})
         assert resp.status_code == 422 and resp.json()["code"] == "invalid_playoff_weeks", weeks
-    resp = client.get("/tiers", params={"position": "WR", "playoff_weeks": "week15"})
-    assert resp.status_code == 422 and resp.json()["code"] == "invalid_request"
+    for weeks in ("week15", "15", "15–17"):  # malformed values get the same code
+        resp = client.get("/tiers", params={"position": "WR", "playoff_weeks": weeks})
+        assert resp.status_code == 422 and resp.json()["code"] == "invalid_playoff_weeks", weeks
 
 
 def test_tags_endpoint_lists_the_playoff_tags():

@@ -608,8 +608,8 @@ position, from the same defense factors as strength of schedule (fantasy points 
 allows to the position against the league average, shrunk toward average early in the season).
 Each playoff game is `easy` when the opponent is among the 8 most generous defenses of 32, `hard`
 among the 8 stingiest, and `average` otherwise, the same bands as the schedule chips. The whole
-stretch is the mean factor over the playoff games (byes skipped), ranked across the league; byes
-are listed in `byes`, since a playoff bye costs a whole week.
+stretch is the mean factor over the playoff weeks, ranked across the league, with a bye counted
+as 0, since a playoff bye costs a whole week; byes are also listed in `byes`.
 
 - **Tier lists**: `GET /tiers?playoff_weeks=15-17` adds `playoffs` to each player. The page's
   Playoff matchups toggle uses the active league's weeks (`?po=` in the link).
@@ -619,7 +619,10 @@ are listed in `byes`, since a playoff bye costs a whole week.
 - **Defenses**: `GET /defenses/{team}?playoff_weeks=` (default 15-17) adds `playoffs`, each week's
   game and DST model projection, or a bye (`opponent: null`).
 
-Errors: `422 invalid_playoff_weeks` (not 1 to 4 weeks, in order, within weeks 1 to 18).
+Errors: `422 invalid_playoff_weeks` (not `first-last`, or not 1 to 4 weeks in order within weeks 1
+to 18). The Defenses page falls back to the default weeks if its league's are refused, and doesn't
+wait more than a moment for the leagues before loading a breakdown. A league whose stored settings
+no longer pass the rules reads as the defaults.
 
 ## Injury report
 

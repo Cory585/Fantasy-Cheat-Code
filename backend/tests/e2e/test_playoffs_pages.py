@@ -59,18 +59,18 @@ def test_tiers_show_playoff_matchups_for_the_leagues_weeks(page, playoff_schedul
     page.goto("/tiers/?pos=WR")
     expect(page.locator(".tier-row").first).to_be_visible()
     on = page.locator('#tier-playoffs button[data-playoffs="on"]')
-    expect(on).to_have_text("Weeks 14–16")
     expect(page.locator(".tier-playoffs")).to_have_count(0)
     on.click()
+    expect(on).to_have_text("Weeks 14–16")
     expect(page).to_have_url(re.compile(r"po=14-16"))
     expect(on).to_have_attribute("aria-pressed", "true")
     wr1 = page.locator(".tier-player", has_text="Sample WR One")  # MIN plays PIT, the stingiest
     chips = wr1.locator(".tier-playoffs .chip")
     expect(chips).to_have_count(3)
-    expect(chips.first).to_have_text("W14 vs PIT")
+    expect(chips.first).to_have_text("W14 vs PIT, hard")  # the grade is read out, not only colored
     expect(chips.first).to_have_class(re.compile("chip-hard"))
     wr2 = page.locator(".tier-player", has_text="Sample WR Two")  # CIN: bye in week 16
-    expect(wr2.locator(".tier-playoffs .chip").nth(2)).to_have_text("W16 bye")
+    expect(wr2.locator(".tier-playoffs .chip").nth(2)).to_have_text("W16 bye, no game")
 
     # The setting is in the link, so a shared list opens the same way.
     page.reload()
@@ -85,3 +85,46 @@ def test_finder_lists_the_playoff_tags(page, playoff_schedule):
     page.goto("/finder/")
     expect(page.get_by_role("button", name=re.compile("Easy playoff schedule"))).to_be_visible()
     expect(page.get_by_role("button", name=re.compile("Tough playoff schedule"))).to_be_visible()
+
+
+def test_hide_wins_over_a_slow_league_lookup(page, playoff_schedule):
+    page.goto("/tiers/?pos=WR")
+    expect(page.locator(".tier-row").first).to_be_visible()
+    held = []
+    page.route("**/leagues", lambda route: held.append(route))
+    page.click('#tier-playoffs button[data-playoffs="on"]')
+    page.click('#tier-playoffs button[data-playoffs="off"]')
+    for _ in range(100):
+        if held:
+            break
+        page.wait_for_timeout(50)
+    assert held, "the leagues request never went out"
+    held[0].continue_()
+    page.wait_for_timeout(300)
+    expect(page.locator(".tier-playoffs")).to_have_count(0)
+    expect(page.locator('#tier-playoffs button[data-playoffs="off"]')).to_have_attribute("aria-pressed", "true")
+
+
+def test_a_bad_playoff_link_is_ignored(page, playoff_schedule):
+    page.goto("/tiers/?pos=WR&po=17-15")
+    expect(page.locator(".tier-row").first).to_be_visible()
+    expect(page.locator(".tier-playoffs")).to_have_count(0)
+    assert not page.problems.errors
+
+
+def test_defenses_fall_back_to_weeks_15_to_17_when_leagues_fail(page, tmp_path):
+    from app.api.dependencies import get_defense_breakdowns
+    from app.services.defense_breakdown import DefenseBreakdowns
+    from tests.league_fixture import build_league
+
+    path = tmp_path / "league.db"
+    build_league(path).close()
+    app.dependency_overrides[get_defense_breakdowns] = lambda: DefenseBreakdowns(path)
+    games = {"BUF": {w: Game(w, "MIA", True, False) for w in (15, 16, 17)}}
+    data = MatchupData(season=2025, schedule=games)
+    app.dependency_overrides[get_matchups] = lambda: (data, {"season": 2025, "weeks": [7, 18]})
+    page.route("**/leagues", lambda route: route.fulfill(status=503, content_type="application/json",
+                                                          body='{"detail": "down", "code": "leagues_unavailable"}'))
+    page.goto("/defense/?team=BUF")
+    expect(page.locator("#playoffs-heading")).to_have_text("Fantasy playoffs, weeks 15–17")
+    expect(page.locator("#df-playoffs .df-game")).to_have_count(3)
