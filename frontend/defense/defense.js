@@ -40,6 +40,7 @@
     weekExtra: $("df-week-extra"),
   };
   const WEEK_SHOWN = 8; // defenses listed before "Show all"
+  const LEAGUE_WAIT_MS = 1500;
   const WEEK_REASONS = 3;
   const STORAGE_KEY = "fcc.defense.team";
   const GROUPS = [["DL", "Line"], ["LB", "Linebackers"], ["CB", "Corners"], ["S", "Safeties"]];
@@ -252,6 +253,15 @@
         item.append(when, el("div", "df-game-proj"));
         return item;
       }
+      if (g.played) {
+        const item = el("li", "df-game");
+        const when = el("div", "df-game-when");
+        when.append(el("span", "df-game-week", `Week ${g.week}`), el("span", "df-game-opp", `${g.home ? "vs" : "at"} ${g.opponent}`));
+        const proj = el("div", "df-game-proj");
+        proj.append(el("span", "df-game-rank", "Final"));
+        item.append(when, proj);
+        return item;
+      }
       return gameItem(g);
     }));
   }
@@ -269,9 +279,16 @@
     setBusy(true);
     let data;
     try {
-      await leaguesLoaded; // the playoff weeks come from the active league
-      const weeks = `playoff_weeks=${playoffWeeks.join("-")}`;
-      data = await getJson(`/defenses/${encodeURIComponent(team)}?${weeks}`, "Couldn't load that defense");
+      // The playoff weeks come from the active league; a slow league lookup doesn't hold up the
+      // breakdown for long (the usual 15-17 are shown instead).
+      await Promise.race([leaguesLoaded, new Promise((resolve) => { setTimeout(resolve, LEAGUE_WAIT_MS); })]);
+      const path = `/defenses/${encodeURIComponent(team)}`;
+      try {
+        data = await getJson(`${path}?playoff_weeks=${playoffWeeks.join("-")}`, "Couldn't load that defense");
+      } catch (error) {
+        if (error.status !== 422) throw error; // only the playoff weeks can be refused here
+        data = await getJson(path, "Couldn't load that defense"); // the server's default weeks
+      }
     } catch (error) {
       if (id !== loading) return;
       setBusy(false);
