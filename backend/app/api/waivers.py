@@ -66,7 +66,9 @@ def waivers(
     players = repo.list()
     week = advisor.current_week
     playoffs = playoff_schedules(advisor.matchups)
-    tags = {p.id: player_tags(p, stat_tags[0], outlooks.get(p.id), week, playoffs) for p in players}
+    def tags(player):  # only the scored pool needs them, so they're built on demand
+        return player_tags(player, stat_tags[0], outlooks.get(player.id), week, playoffs)
+
     settings = LeagueSettings(num_teams=teams, roster_slots=chosen.slots if chosen else LeagueSettings().roster_slots)
     service = WaiverService(players, valuation, advisor, tags, outlooks, injuries.week(injuries.latest_week()))
     candidates = service.candidates(rostered, settings, horizon, Position(position) if position else None, limit)
@@ -78,6 +80,9 @@ def waivers(
         drop = service.drop(roster, slots)
         if not roster:
             warnings.append("This league's roster is empty, so there's no one to drop.")
+        elif drop is None:
+            warnings.append("No drop to suggest: every bench player is needed to field a full lineup in a bye "
+                            "week, or there's no bench.")
     if not advisor.matchups.available:
         warnings.append("No collected stats yet: ranked on projections only, without openings or usage trends.")
     return WaiverReport(horizon=horizon, week=week, position=position, teams=teams,

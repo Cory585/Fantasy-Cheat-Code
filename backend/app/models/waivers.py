@@ -13,8 +13,8 @@ class WaiverCandidate(BaseModel):
     rank: int = Field(description="1 = the best pickup in this list")
     score: float = Field(description="What's ranked: projected points over replacement plus pickup bonuses")
     projection: float = Field(description="Rest-of-season points (schedule- and form-adjusted), or the week's")
-    over_replacement: float | None = Field(
-        default=None, description="Rest of season: projection minus a replacement-level player at the position")
+    over_replacement: float = Field(
+        description="Projection minus a replacement-level player at the position (for the week, with horizon=week)")
     bonus: float = Field(description="Points added for an opening, rising snaps, trending adds, or a hot streak")
     opening: str | None = Field(default=None, description="The injured teammate whose work is up for grabs")
     reasons: list[Reason] = Field(description="Why, in plain language, each marked plus, minus, or neutral")

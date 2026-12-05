@@ -7,23 +7,26 @@ Candidates are players on none of the profile's league rosters. Each gets a **pi
   over replacement the trade analyzer uses, but not floored at 0, since most of the waiver wire
   sits below the line and the order there still matters.
 - **This week** (`horizon=week`): start/sit's expected points for the week (injuries, byes,
-  matchup, and the K/DST models included).
+  matchup, and the K/DST models included) minus a replacement level for the week: the same
+  lineup fill as rest of season, over the providers' projections for that week. Without it,
+  streaming QBs, kickers, and defenses would bury every RB, WR, and TE in the all-positions list.
 
 Then **bonuses** for signs of a growing role that projections are slow to catch, in points per
 game (BONUSES), counted for up to BONUS_GAMES of the games left (rest of season) or once (week):
 
 - an **opening**: a teammate at the same position who outscored the player this season is Out
-  or on IR on the latest injury report;
+  or on IR on the latest injury report (never for a player who is out himself);
 - **Snaps rising** and **Trending adds** tags, and a **Hot streak**.
 
 The **drop** for a league is its bench player (not in the best lineup by rest-of-season
 projection) with the least rest-of-season value whose loss still leaves a full lineup in every
-remaining week, so a backup covering a bye is kept.
+remaining week, so a backup covering a bye is kept. A player listed Out sits out this week only;
+one on IR, every week.
 """
 
 import statistics
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from app.models.injuries import InjuryEntry
@@ -34,7 +37,7 @@ from app.models.trade import LeagueSettings
 from app.models.waivers import DropSuggestion, WaiverCandidate
 from app.services.outlook import schedule_label
 from app.services.start_sit import FILL_ORDER, StartSitAdvisor
-from app.services.valuation import ValuationService
+from app.services.valuation import ValuationService, fill_lineups
 
 # Points per game each sign of a growing role adds to the pickup score.
 BONUSES = {"opening": 2.0, "snaps_rising": 1.5, "trending_adds": 1.0, "hot": 0.75}
@@ -58,7 +61,7 @@ class WaiverService:
     players: list[Player]
     valuation: ValuationService
     advisor: StartSitAdvisor
-    tags: dict[str, list[PlayerTag]]  # player id -> tags (stat-based and status)
+    tags: Callable[[Player], list[PlayerTag]]  # a player's tags (stat-based and status)
     outlooks: dict[str, PlayerOutlook]
     injuries: list[InjuryEntry]  # the latest injury report
 
@@ -72,13 +75,15 @@ class WaiverService:
         pool.sort(key=self.valuation.projection, reverse=True)
         openings = self._openings()
         week = self.advisor.current_week
+        week_levels = self._week_levels(league, week) if horizon == "week" else {}
         scored = []
         for player in pool[:POOL_SIZE]:
             if horizon == "week":
                 outlook = self.advisor.evaluate(player, week)
                 if outlook.status != GameStatus.UPCOMING:
                     continue  # on bye, or the game is over: nothing to pick up for this week
-                projection, over, games = outlook.projection, None, 1
+                projection, games = outlook.projection, 1
+                over = projection - week_levels.get(player.position, 0.0)
             else:
                 projection = self.valuation.projection(player)
                 over = projection - self.valuation.replacement_level(player.position, league)
@@ -88,10 +93,9 @@ class WaiverService:
             opening = openings.get(player.id)
             signs = self._signs(player, opening)
             bonus = sum(BONUSES[key] for key in signs) * games
-            base = over if over is not None else projection
             scored.append(WaiverCandidate(
-                player=player, rank=0, score=round(base + bonus, 2), projection=round(projection, 2),
-                over_replacement=round(over, 2) if over is not None else None, bonus=round(bonus, 2),
+                player=player, rank=0, score=round(over + bonus, 2), projection=round(projection, 2),
+                over_replacement=round(over, 2), bonus=round(bonus, 2),
                 opening=opening.teammate.name if opening else None,
                 reasons=self._reasons(player, horizon, week, projection, over, signs, opening, league)))
         scored.sort(key=lambda c: (c.score, c.projection), reverse=True)
@@ -99,27 +103,36 @@ class WaiverService:
             candidate.rank = i + 1
         return scored[:limit]
 
+    def _week_levels(self, league: LeagueSettings, week: int) -> dict[Position, float]:
+        """Each position's replacement level for one week: the best weekly projection left
+        after every team's lineup is filled (as `fill_lineups` does for rest of season)."""
+        pools = {pos: sorted((p.week_projection(week) or 0.0 for p in self.players if p.position == pos), reverse=True)
+                 for pos in Position}
+        levels, _ = fill_lineups(pools, league)
+        return levels
+
     def _signs(self, player: Player, opening: Opening | None) -> list[str]:
-        keys = {t.key for t in self.tags.get(player.id, [])}
+        keys = {t.key for t in self.tags(player)}
         signs = [key for key in ("snaps_rising", "trending_adds", "hot") if key in keys]
         return (["opening"] if opening else []) + signs
 
-    def _reasons(self, player: Player, horizon: str, week: int, projection: float, over: float | None,
+    def _reasons(self, player: Player, horizon: str, week: int, projection: float, over: float,
                  signs: list[str], opening: Opening | None, league: LeagueSettings) -> list[Reason]:
         pos = player.position.value
         reasons = []
-        if over is not None:
-            line = f"a replacement-level {pos} in a {league.num_teams}-team league"
+        line = f"a replacement-level {pos} in a {league.num_teams}-team league"
+        if horizon == "ros":
             text = (f"Projects {projection:.0f} points the rest of the season, "
                     f"{abs(over):.0f} {'more' if over >= 0 else 'fewer'} than {line}.")
-            reasons.append(Reason(kind="projection", text=text, effect=Effect.PLUS if over > 0 else Effect.NEUTRAL))
         else:
-            reasons.append(Reason(kind="projection", text=f"Expected {projection:.1f} points in week {week}."))
+            text = (f"Expected {projection:.1f} points in week {week}, "
+                    f"{abs(over):.1f} {'more' if over >= 0 else 'fewer'} than {line}.")
+        reasons.append(Reason(kind="projection", text=text, effect=Effect.PLUS if over > 0 else Effect.NEUTRAL))
         if opening:
             injury = f" ({opening.injury.lower()})" if opening.injury else ""
             reasons.append(Reason(kind="opening", effect=Effect.PLUS,
                                   text=f"Opening: {opening.teammate.name} is {opening.status.lower()}{injury}."))
-        details = {t.key: t.detail for t in self.tags.get(player.id, [])}
+        details = {t.key: t.detail for t in self.tags(player)}
         labels = {"snaps_rising": "Snaps rising", "trending_adds": "Trending adds", "hot": "Hot streak"}
         for key in signs:
             if key in labels:
@@ -145,15 +158,16 @@ class WaiverService:
             teammate = by_id.get(entry.player_id)
             if teammate and entry.status in OPENING_STATUSES and teammate.position in POSITIONS:
                 injured[(teammate.team, teammate.position)].append(Opening(teammate, entry.status, entry.injury))
+        out = {o.teammate.id for options in injured.values() for o in options}
         result = {}
         for player in self.players:
             options = injured.get((player.team, player.position))
-            if not options:
-                continue
+            if not options or player.id in out or player.injury_status in ("O", "IR"):
+                continue  # nobody hurt beside him, or he's out himself
             mine = self._ppg(player)
             best = max(options, key=lambda o: self._ppg(o.teammate))
             theirs = self._ppg(best.teammate)
-            if best.teammate.id != player.id and theirs >= OPENING_MIN_PPG and theirs > mine:
+            if theirs >= OPENING_MIN_PPG and theirs > mine:
                 result[player.id] = best
         return result
 
@@ -196,8 +210,12 @@ class WaiverService:
         return player.bye_week == week
 
     def _fillable(self, players: Iterable[Player], slots: dict[LineupSlot, int], week: int) -> int:
-        """How many lineup spots the players can fill in a week (byes and Out/IR sit out)."""
-        available = [p for p in players if not self._on_bye(p, week) and p.injury_status not in ("O", "IR")]
+        """How many lineup spots the players can fill in a week. Byes sit out; so do players on
+        IR, every week, and players listed Out, this week only (they're usually back soon)."""
+        def sits(p: Player) -> bool:
+            return p.injury_status == "IR" or (p.injury_status == "O" and week == self.advisor.current_week)
+
+        available = [p for p in players if not self._on_bye(p, week) and not sits(p)]
         return len(_best_lineup(available, slots, lambda p: 0.0))
 
 
