@@ -53,13 +53,16 @@ def test_switching_teams_dims_the_old_one_while_loading(page, defenses):
     page.goto("/defense/?team=BUF")
     expect(page.locator("#df-team-name")).to_have_text("Buffalo Bills")
     held = []
-    page.route("**/defenses/NYJ", lambda route: held.append(route))
+    page.route("**/defenses/NYJ?*", lambda route: held.append(route))
     page.select_option("#team-select", "NYJ")
     team = page.locator("#df-team")
     expect(team).to_have_attribute("aria-busy", "true")
     expect(team).to_have_class("is-stale")
-    while not held:
+    for _ in range(100):  # up to 5 seconds, so a request that never comes fails instead of hanging
+        if held:
+            break
         page.wait_for_timeout(50)
+    assert held, "the NYJ request never went out"
     held[0].continue_()
     expect(page.locator("#df-team-name")).to_have_text("NYJ")
     expect(team).to_have_attribute("aria-busy", "false")
@@ -69,7 +72,7 @@ def test_switching_teams_dims_the_old_one_while_loading(page, defenses):
 def test_failed_switch_puts_the_select_back(page, defenses):
     page.goto("/defense/?team=BUF")
     expect(page.locator("#df-team-name")).to_have_text("Buffalo Bills")
-    page.route("**/defenses/NYJ", lambda route: route.fulfill(
+    page.route("**/defenses/NYJ?*", lambda route: route.fulfill(
         status=500, content_type="application/json",
         body='{"detail": "Something went wrong on the server. Try again in a moment.", "code": "internal_error"}'))
     page.select_option("#team-select", "NYJ")
@@ -78,7 +81,7 @@ def test_failed_switch_puts_the_select_back(page, defenses):
     # Buffalo is still on screen, so the select says Buffalo, not the team that failed.
     expect(page.locator("#team-select")).to_have_value("BUF")
     expect(page.locator("#df-team-name")).to_have_text("Buffalo Bills")
-    page.unroute("**/defenses/NYJ")
+    page.unroute("**/defenses/NYJ?*")
     error.get_by_role("button", name="Try again").click()
     expect(page.locator("#df-team-name")).to_have_text("NYJ")
     expect(page.locator("#team-select")).to_have_value("NYJ")
@@ -167,3 +170,30 @@ def test_week_picker_more_and_retry(page, defenses):
     expect(page.locator("#df-week-select")).to_have_value("8")
     expect(page.locator("#df-week-error")).to_be_hidden()
     expect(page.locator("#df-week-status")).to_contain_text("Week 8:")
+
+
+def test_fantasy_playoffs_follow_the_leagues_weeks(page, defenses):
+    from app.api.dependencies import get_matchups
+    from app.services.matchups import Game, MatchupData
+
+    games = {"BUF": {14: Game(14, "MIA", True, False), 16: Game(16, "NYJ", False, False),
+                     17: Game(17, "NE", True, False)}}
+    models = TeamModels(dst={"BUF": {14: ModelEstimate(9.5)}})
+    data = MatchupData(season=2025, schedule=games, team_models=models)
+    app.dependency_overrides[get_matchups] = lambda: (data, {"season": 2025, "weeks": [7, 18]})
+
+    page.goto("/defense/?team=BUF")
+    expect(page.locator("#playoffs-heading")).to_have_text("Fantasy playoffs, weeks 15–17")
+    expect(page.locator("#df-playoffs .df-game")).to_have_count(3)
+    expect(page.locator("#df-playoffs-note")).to_contain_text("On bye in week 15")
+
+    page.evaluate("""async () => {
+        await window.LeagueStore.create({name: "Home", roster: [], settings: {playoff_weeks: [14, 16]}});
+    }""")
+    page.reload()
+    expect(page.locator("#playoffs-heading")).to_have_text("Fantasy playoffs, weeks 14–16")
+    first = page.locator("#df-playoffs .df-game").first
+    expect(first.locator(".df-game-opp")).to_have_text("vs MIA")
+    expect(first.locator(".df-game-points")).to_have_text("9.5")
+    expect(page.locator("#df-playoffs-note")).to_contain_text("On bye in week 15")
+    assert not page.problems.errors
