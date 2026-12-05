@@ -15,7 +15,8 @@
 // so they can reload. Nothing is overwritten until the page loads the newer copy.
 //
 // The same profile also holds flagged players (`flags`, used through /flags.js) and saved
-// Player finder searches (`searches`, used through /saved-searches.js).
+// Player finder searches (`searches`, used through /saved-searches.js), and reads its waiver
+// wire (`waivers`, used by /waivers/).
 
 window.LeagueStore = (() => {
   const PROFILE_KEY = "fcc.profile.v1";
@@ -109,6 +110,7 @@ window.LeagueStore = (() => {
   function subject(path) {
     if (path.startsWith("/flags")) return { change: "flag changes", things: "flagged players" };
     if (path.startsWith("/searches")) return { change: "search changes", things: "saved searches" };
+    if (path.startsWith("/waivers")) return { change: "requests", things: "waiver pickups" };
     return { change: "league changes", things: "leagues", invalid: "That league couldn't be saved: check its name, spots, and roster." };
   }
 
@@ -410,9 +412,16 @@ window.LeagueStore = (() => {
     },
   };
 
+  // ---------- Waiver wire ----------
+
+  // Pickups among players on none of this profile's rosters, and (with `league`) a drop from it.
+  // `params`: a URLSearchParams of /waivers' query (horizon, position, league, teams).
+  const waivers = (params) => call("GET", `/waivers?${params}`);
+
   return {
     flags,
     searches,
+    waivers,
     SLOTS, DEFAULT_SLOTS, DEFAULT_PLAYOFF_WEEKS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
     profileKey, useProfileKey, isValidKey, isPersistent: () => (profileKey(), persistent),
     list, create, save, remove, clean, playoffWeeks, validPlayoffWeeks, activeLeague, setActive, hasTeam, onChange, picker,
