@@ -28,6 +28,7 @@
             <li><a href="/" data-label="Trade analyzer">Trade analyzer</a></li>
             <li><a href="/defense/" aria-current="page" data-label="Defenses">Defenses</a></li>
             <li><a href="/injuries/" data-label="Injuries">Injuries</a></li>
+            <li><a href="/waivers/" data-label="Waivers">Waivers</a></li>
           </ul>
         </li>
         <li class="nav-group">
@@ -75,6 +76,24 @@
   <main class="df-page">
     <div id="df-error" hidden></div>
 
+    <section class="df-section" id="df-week" aria-labelledby="df-week-heading" hidden>
+      <div class="section-head">
+        <div>
+          <h2 id="df-week-heading" class="section-heading" tabindex="-1">Best defenses this week</h2>
+          <p class="section-note" id="df-week-note">Expected DST points: the providers' projection blended with the defense matchup model, as on Start/sit.</p>
+        </div>
+        <label class="inline-field">
+          <span>Week</span>
+          <select id="df-week-select" disabled></select>
+        </label>
+      </div>
+      <p class="section-note" id="df-week-status" role="status"></p>
+      <div id="df-week-error" hidden></div>
+      <ol class="df-week-list" id="df-week-list"></ol>
+      <button class="btn btn-quiet btn-small df-week-more" id="df-week-more" type="button" hidden></button>
+      <p class="section-note" id="df-week-extra" hidden></p>
+    </section>
+
     <section id="df-team" aria-labelledby="df-team-name" hidden>
       <div class="df-hero">
         <div class="df-hero-id">
@@ -120,6 +139,12 @@
           <ol class="df-upcoming" id="df-upcoming"></ol>
         </section>
       </div>
+
+      <section class="df-section" aria-labelledby="playoffs-heading">
+        <h2 id="playoffs-heading" class="section-heading">Fantasy playoffs</h2>
+        <p class="section-note" id="df-playoffs-note">Each playoff week's DST projection. Set your league's playoff weeks on My team.</p>
+        <ol class="df-upcoming df-playoffs" id="df-playoffs"></ol>
+      </section>
     </section>
 
     <section class="df-section" id="df-league" aria-labelledby="league-heading" hidden>
@@ -157,6 +182,8 @@
   <script src="/vendor/lenis.min.js"></script>
   <script src="/motion.js"></script>
   <script src="/player-search.js"></script>
+  <script src="/league-store.js"></script>
+  <script src="/flags.js"></script>
   <script src="/defense/defense.js"></script>
 </body>
 </html>

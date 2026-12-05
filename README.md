@@ -8,15 +8,16 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Player finder | `/finder/` | Finds players by tag: slot or outside receiver, deep threat, high target share, red-zone target, workhorse or goal-line back, hot streak, rookie, and more. Searches can be saved on your profile, with how many players are new since |
 | Flagged players | `/flagged/` | Keeps a list of waiver targets (flag them here, in the finder, or on a player's page) with a private note on each, narrowed by the finder's tags or a name/note filter and sorted by how many chosen tags each fits |
 | Injury report | `/injuries/` | This week's injury report with players new to it first, by team, position, week, your lineup, or your flagged players |
+| Waiver wire | `/waivers/` | The best players on none of your rosters, ranked by value over replacement plus openings and rising roles, with who to drop |
 | Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues; shows each game's weather, dome, and Vegas total, and the week's shootouts and worst weather |
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
-| Defense breakdown | `/defense/` | Ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
+| Defense breakdown | `/defense/` | The best defenses to start this week, then ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
 | This week | `/week/` | A checklist for each league: starters who might not play, empty spots, what changed since your last visit, the closest calls, and flagged players on the injury report; prints cleanly |
-| My team | `/team/` | Saves your roster and lineup spots for each league |
+| My team | `/team/` | Saves your roster, lineup spots, and fantasy playoff weeks for each league |
 | Profile | `/profile/` | Holds your leagues (up to 10): add, rename, remove, and move them to another device |
 | Player profiles | `/player/?id=…` | Bio, NFL and college stats, combine results, and this season's usage by week (snap, target, and carry share, red-zone touches, points) |
 | Compare players | `/compare/?p=…&p=…` | Two to four players side by side: projection, points per game, red-zone touches, schedule, tags, and weekly usage charts, with the best in each row marked |
-| Tier lists | `/tiers/` | Groups each position (or flex) into tiers where projected points drop sharply, for this week or the rest of the season |
+| Tier lists | `/tiers/` | Groups each position (or flex) into tiers where projected points drop sharply, for this week or the rest of the season, with each player's fantasy playoff matchups |
 
 Across the site:
 
@@ -167,14 +168,16 @@ says its stats aren't available yet.
 | `GET /players/compare?ids=…&ids=…` | Two to four players side by side |
 | `GET /tags`, `GET /tags?player={id}` | Player tags (slot receiver, workhorse back, hot streak, ...) with what earns each and who has them |
 | `GET /injuries?week=10` | The week's injury report for fantasy players (latest by default), new injuries first |
+| `GET /waivers?horizon=ros&league=<id>` | Waiver pickups for a profile (`X-Profile-Key`), with reasons and a drop from the league |
 | `POST /trades/analyze` | Trade values for both sides (FLEX and SUPERFLEX spots count) |
 | `GET /start-sit?player=7564&player=6794&week=11` | Who to start, with confidence and reasons |
 | `GET /start-sit/environment?week=11` | The week's games by Vegas total and by weather (wind, rain, snow) |
 | `POST /start-sit/lineup` | Best lineup from a roster for a week |
-| `GET /tiers?position=RB&horizon=week` | Players at a position (or FLEX) grouped into tiers |
+| `GET /tiers?position=RB&horizon=week` | Players at a position (or FLEX) grouped into tiers (`&playoff_weeks=15-17` adds playoff schedules) |
 | `GET /draft/plan?teams=12&slot=5&rounds=15` | Your picks and likely targets at each |
 | `POST /draft/live`, `GET /draft/live/{session}/events` | Follow an ESPN league's draft live (Server-Sent Events) |
 | `GET /defenses?season=2026` | Every defense with position-group ranks, points allowed, and DST points per game |
+| `GET /defenses/week?week=11` | Every defense ranked for a week by start/sit expected points, with reasons; finals and byes listed apart |
 | `GET /defenses/{team}` | One defense by position group and unit, with league ranks, fantasy points allowed, and next games' DST projections |
 | `GET /leagues`, `POST /leagues` | The leagues on a profile (`X-Profile-Key` header), and adding one |
 | `GET /leagues/{id}`, `PUT /leagues/{id}`, `DELETE /leagues/{id}` | One league: read, save (send `If-Match` with its `version` to refuse overwriting a newer save: `409 league_conflict`), remove |

@@ -1,9 +1,10 @@
-"""A league on someone's profile: their team in it (name, lineup spots, roster)."""
+"""A league on someone's profile: their team in it (name, lineup spots, roster, settings)."""
 
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.config import REGULAR_SEASON_END_WEEK
 from app.models.start_sit import MAX_ROSTER, MAX_SLOT_COUNT, LineupSlot
 
 MAX_LEAGUES = 10
@@ -17,6 +18,28 @@ DEFAULT_SLOTS: dict[str, int] = {"QB": 1, "RB": 2, "WR": 2, "TE": 1, "FLEX": 1, 
 
 PlayerId = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,32}$")]
 SlotCount = Annotated[int, Field(ge=0, le=MAX_SLOT_COUNT)]
+Week = Annotated[int, Field(ge=1, le=REGULAR_SEASON_END_WEEK)]
+
+DEFAULT_PLAYOFF_WEEKS = (15, 17)
+MAX_PLAYOFF_WEEKS = 4
+
+
+class LeagueSettings(BaseModel):
+    """How a league plays, beyond its lineup spots. Every field has a default, so a league saved
+    before a setting existed reads as the default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    playoff_weeks: tuple[Week, Week] = Field(
+        default=DEFAULT_PLAYOFF_WEEKS,
+        description=f"First and last week of the fantasy playoffs, 1 to {MAX_PLAYOFF_WEEKS} weeks long")
+
+    @model_validator(mode="after")
+    def _check_playoffs(self) -> "LeagueSettings":
+        first, last = self.playoff_weeks
+        if not 0 <= last - first < MAX_PLAYOFF_WEEKS:
+            raise ValueError(f"Playoff weeks must run forward, {MAX_PLAYOFF_WEEKS} weeks at most.")
+        return self
 
 
 class LeagueInput(BaseModel):
@@ -27,6 +50,8 @@ class LeagueInput(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_NAME)
     slots: dict[LineupSlot, SlotCount] = Field(default_factory=dict)
     roster: list[PlayerId] = Field(default_factory=list, max_length=MAX_ROSTER)
+    settings: LeagueSettings | None = Field(
+        default=None, description="Left out: defaults for a new league, unchanged when saving one")
 
     @field_validator("name")
     @classmethod
@@ -50,6 +75,7 @@ class League(BaseModel):
     name: str
     slots: dict[str, int]
     roster: list[str]
+    settings: LeagueSettings = Field(default_factory=LeagueSettings)
     created: str = Field(description="ISO 8601, UTC")
     updated: str = Field(description="ISO 8601, UTC")
     version: int = Field(default=1, description="Goes up by one with each save; send it back in If-Match")

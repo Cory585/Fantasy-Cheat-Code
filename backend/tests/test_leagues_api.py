@@ -251,3 +251,55 @@ def test_version_column_is_added_once_and_tolerates_a_race(tmp_path, monkeypatch
     for _ in range(3):
         store.list("me")
     assert len(calls) == 1  # once per store, not on every request
+
+
+def test_settings_default_and_survive_saves_that_leave_them_out(key):
+    league = create(key).json()
+    assert league["settings"] == {"playoff_weeks": [15, 17]}
+    league_id = league["id"]
+    saved = client.put(f"/leagues/{league_id}", json={"name": "A", "settings": {"playoff_weeks": [14, 16]}},
+                       headers=headers(key)).json()
+    assert saved["settings"]["playoff_weeks"] == [14, 16]
+    # An older page that doesn't know about settings doesn't wipe them.
+    kept = client.put(f"/leagues/{league_id}", json={"name": "B"}, headers=headers(key)).json()
+    assert kept["settings"]["playoff_weeks"] == [14, 16] and kept["version"] == 3
+    made = create(key, settings={"playoff_weeks": [16, 18]}).json()
+    assert made["settings"]["playoff_weeks"] == [16, 18]
+
+
+@pytest.mark.parametrize("weeks", [[17, 15], [13, 17], [0, 2], [17, 19], [15], "15-17"])
+def test_invalid_playoff_weeks_are_refused(key, weeks):
+    resp = create(key, settings={"playoff_weeks": weeks})
+    assert resp.status_code == 422 and resp.json()["code"] == "invalid_request"
+    assert create(key, settings={"playoff_weeks": [15, 17], "extra": 1}).status_code == 422
+
+
+def test_store_adds_settings_to_an_older_database(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "leagues.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE leagues (id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, "
+                 "slots TEXT NOT NULL, roster TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL, "
+                 "version INTEGER NOT NULL DEFAULT 1)")
+    conn.execute("INSERT INTO leagues VALUES ('old-league', 'me', 'Old', '{}', '[]', 0, 0, 4)")
+    conn.commit()
+    conn.close()
+    store = LeagueStore(path)
+    old = store.get("me", "old-league")
+    assert old.version == 4 and old.settings.playoff_weeks == (15, 17)
+    assert store.update("me", "old-league", "New", {}, [], expected_version=4).version == 5
+
+
+def test_settings_that_no_longer_validate_read_as_the_defaults(tmp_path):
+    import sqlite3
+
+    store = LeagueStore(tmp_path / "leagues.db")
+    league = store.create("me", "Old", {}, [], 10)
+    conn = sqlite3.connect(tmp_path / "leagues.db")
+    conn.execute("UPDATE leagues SET settings = ?", ('{"playoff_weeks": [17, 21], "retired": true}',))
+    conn.commit()
+    conn.close()
+    assert store.get("me", league.id).settings.playoff_weeks == (15, 17)
+    # Saving without settings keeps what's stored; the page sends the defaults it was shown.
+    assert store.update("me", league.id, "Old", {}, []).settings.playoff_weeks == (15, 17)

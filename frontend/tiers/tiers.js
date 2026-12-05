@@ -2,10 +2,12 @@
 
 // Tier lists: pick a position (or flex), this week or rest of season, and a league size;
 // players come back grouped into tiers from /tiers. Settings live in the URL so a list can
-// be shared, e.g. /tiers/?pos=RB&h=week&teams=10.
+// be shared, e.g. /tiers/?pos=RB&h=week&teams=10&po=15-17. Playoff matchups use the active
+// league's playoff weeks (set on My team), or weeks 15-17.
 
 (() => {
-  const { el, plural, profileUrl, getJson, loadMeta, errorBlock, noteDataStatus, matchupText, gameBadges } = window.PlayerUI;
+  const { el, plural, ordinal, profileUrl, getJson, loadMeta, errorBlock, noteDataStatus, matchupText, gameBadges } = window.PlayerUI;
+  const Store = window.LeagueStore;
   const $ = (id) => document.getElementById(id);
   const els = {
     position: $("tier-position"),
@@ -14,7 +16,10 @@
     list: $("tier-list"),
     note: $("tier-note"),
     status: $("tier-status"),
+    playoffs: $("tier-playoffs"),
+    playoffsOn: $("tier-playoffs-on"),
   };
+  const WEEKS_PATTERN = /^([0-9]{1,2})-([0-9]{1,2})$/;
 
   const POSITIONS = ["QB", "RB", "WR", "TE", "FLEX", "K", "DST"];
   const HORIZONS = ["week", "ros"];
@@ -23,7 +28,8 @@
 
   // `horizonChosen`: whether the horizon came from the person (URL or a click) rather than
   // the in-season default, which falls back to rest of season when there's no weekly data.
-  const state = { position: "RB", horizon: null, horizonChosen: false, teams: 12, currentWeek: null, fellBack: false };
+  const state = { position: "RB", horizon: null, horizonChosen: false, teams: 12, currentWeek: null, fellBack: false,
+                  playoffs: null }; // playoffs: [first, last] week while playoff matchups are shown
   let requestId = 0;
 
   const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
@@ -39,12 +45,16 @@
     state.horizon = state.horizonChosen ? horizon : null;
     const teams = Number(params.get("teams"));
     state.teams = TEAM_OPTIONS.includes(teams) ? teams : 12;
+    const match = WEEKS_PATTERN.exec(params.get("po") || "");
+    const weeks = match ? [Number(match[1]), Number(match[2])] : null;
+    state.playoffs = Store.validPlayoffWeeks(weeks) ? weeks : null;
   }
 
   function writeUrl() {
     const params = new URLSearchParams({ pos: state.position });
     if (state.horizonChosen) params.set("h", state.horizon);
     if (state.teams !== 12) params.set("teams", state.teams);
+    if (state.playoffs) params.set("po", state.playoffs.join("-"));
     history.replaceState(null, "", `${location.pathname}?${params}`);
   }
 
@@ -58,6 +68,54 @@
       button.setAttribute("aria-pressed", String(button.dataset.horizon === state.horizon));
     }
     els.teams.value = String(state.teams);
+    for (const button of els.playoffs.querySelectorAll("button")) {
+      button.setAttribute("aria-pressed", String((button.dataset.playoffs === "on") === Boolean(state.playoffs)));
+    }
+  }
+
+  // The active league's playoff weeks, or the usual 15-17 without leagues. Asked for only once
+  // playoff matchups are turned on, so visitors who never use them don't touch the league store.
+  let weeksRequest = null;
+  function leaguePlayoffWeeks() {
+    weeksRequest ??= (async () => {
+      try {
+        const { leagues } = await Store.list();
+        return Store.playoffWeeks(Store.activeLeague(leagues) || {});
+      } catch {
+        return Store.DEFAULT_PLAYOFF_WEEKS;
+      }
+    })();
+    return weeksRequest;
+  }
+  let toggles = 0; // id of the latest Show/Hide click, so a slow league lookup can't undo a later one
+
+  const weeksText = ([a, b]) => (a === b ? `Week ${a}` : `Weeks ${a}–${b}`);
+
+  // One chip per playoff week, graded for the player's position; a bye is a red flag.
+  function playoffLine(player) {
+    const schedule = player.playoffs;
+    const line = el("p", "tier-playoffs");
+    const label = schedule.rank ? `Playoffs (${ordinal(schedule.rank)} easiest of ${schedule.teams}):` : "Playoffs:";
+    line.append(el("span", "tier-playoffs-label", label));
+    const what = POSITION_NAMES[player.position];
+    for (const game of schedule.games) {
+      if (!game.opponent) {
+        const chip = el("span", "chip chip-hard", `W${game.week} bye`);
+      chip.append(el("span", "visually-hidden", ", no game"));
+        chip.title = `On bye in week ${game.week}`;
+        line.append(chip);
+        continue;
+      }
+      const tone = game.grade === "easy" ? " chip-easy" : game.grade === "hard" ? " chip-hard" : "";
+      const chip = el("span", `chip${tone}`, `W${game.week} ${game.home ? "vs" : "@"} ${game.opponent}`);
+      // The grade is in the color; say it too, for screen readers (and the title for hover).
+      if (game.grade) chip.append(el("span", "visually-hidden", `, ${game.grade}`));
+      chip.title = game.rank
+        ? `Week ${game.week}: ${game.opponent} allows the ${ordinal(game.rank)} most fantasy points to ${what} of ${game.teams} (${game.grade}).`
+        : `Week ${game.week}: ${game.home ? "vs" : "at"} ${game.opponent}`;
+      line.append(chip);
+    }
+    return line;
   }
 
   // ---------- Tiers ----------
@@ -93,6 +151,7 @@
     card.append(line);
     const conditions = gameBadges(player.environment);
     if (conditions) card.append(conditions);
+    if (player.playoffs) card.append(playoffLine(player));
 
     const actions = el("p", "tier-actions");
     const trade = el("a", null, "Trade");
@@ -156,6 +215,7 @@
       renderMessage("Loading tiers…");
     }
     const params = new URLSearchParams({ position: state.position, horizon: state.horizon, teams: state.teams });
+    if (state.playoffs) params.set("playoff_weeks", state.playoffs.join("-"));
     let result;
     try {
       result = await getJson(`/tiers?${params}`, "Couldn't load tiers");
@@ -218,8 +278,38 @@
       state.teams = Number(els.teams.value);
       load();
     });
+    els.playoffs.addEventListener("click", async (event) => {
+      const button = event.target.closest("button[data-playoffs]");
+      if (!button) return;
+      const on = button.dataset.playoffs === "on";
+      const id = ++toggles;
+      if (!on) {
+        if (!state.playoffs) return;
+        state.playoffs = null;
+        load();
+        return;
+      }
+      if (state.playoffs) return;
+      const weeks = await leaguePlayoffWeeks();
+      if (id !== toggles) return; // Hide was clicked while the weeks loaded
+      state.playoffs = weeks;
+      els.playoffsOn.textContent = weeksText(weeks);
+      load();
+    });
+    // The active league's playoff weeks changed (on My team, in another tab): follow them.
+    Store.onChange(async () => {
+      weeksRequest = null;
+      if (!state.playoffs) return;
+      const id = ++toggles;
+      const weeks = await leaguePlayoffWeeks();
+      if (id !== toggles || !state.playoffs || weeks.join("-") === state.playoffs.join("-")) return;
+      state.playoffs = weeks;
+      els.playoffsOn.textContent = weeksText(weeks);
+      load();
+    });
     $("tier-controls").addEventListener("submit", (event) => event.preventDefault());
 
+    if (state.playoffs) els.playoffsOn.textContent = weeksText(state.playoffs);
     renderControls();
     noteDataStatus(); // shares the /meta request with defaultHorizon
     if (!state.horizon) state.horizon = await defaultHorizon();

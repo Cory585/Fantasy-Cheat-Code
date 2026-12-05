@@ -7,6 +7,7 @@ from app.api.players import PLAYER_ID_PATTERN
 from app.data.repository import PlayerRepository
 from app.models.player import PlayerOutlook
 from app.models.tags import PlayerTag, TagIndex
+from app.services.playoffs import playoff_schedules
 from app.services.start_sit import StartSitAdvisor
 from app.services.tags import tag_index
 
@@ -25,10 +26,12 @@ def list_tags(
     and each player's tags with the numbers behind them.
 
     Role, usage, and trend tags need the collected database (`python -m app.data.collect`);
-    without it only status tags (injury, bye, schedule) appear.
+    without it only status tags (injury, bye, schedule) appear. The playoff schedule tags use
+    weeks 15-17.
     """
     tags, season = stat_tags
-    index = tag_index(repo.list(), tags, outlooks, advisor.current_week, season)
+    playoffs = playoff_schedules(advisor.matchups)
+    index = tag_index(repo.list(), tags, outlooks, advisor.current_week, season, playoffs)
     if player is not None:
         index.players = {player: index.players[player]} if player in index.players else {}
     return index

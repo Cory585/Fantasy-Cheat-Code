@@ -75,7 +75,7 @@ def test_small_controls_have_24px_targets(page):
     assert tip == dot.get_attribute("data-tip")
 
 
-NAV_PAGES = ["/", "/start-sit/", "/defense/", "/injuries/", "/tiers/", "/finder/", "/flagged/", "/draft/", "/week/",
+NAV_PAGES = ["/", "/start-sit/", "/defense/", "/injuries/", "/waivers/", "/tiers/", "/finder/", "/flagged/", "/draft/", "/week/",
              "/team/", "/profile/"]
 
 

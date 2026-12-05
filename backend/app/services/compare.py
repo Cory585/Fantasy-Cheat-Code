@@ -12,7 +12,7 @@ from app.models.compare import RECENT_GAMES, ComparedPlayer, PlayerComparison
 from app.models.player import Player, PlayerOutlook
 from app.models.tags import PlayerTag
 from app.services.outlook import schedule_label
-from app.services.tags import player_tags
+from app.services.tags import Playoffs, player_tags
 from app.services.usage import UsageData
 from app.services.valuation import ValuationService
 
@@ -25,13 +25,14 @@ SAME_POSITION_ONLY = frozenset({"schedule", "red_zone_touches"})
 
 def compare(players: list[Player], valuation: ValuationService, usage: UsageData,
             outlooks: dict[str, PlayerOutlook], stat_tags: dict[str, list[PlayerTag]],
-            current_week: int | None) -> PlayerComparison:
-    rows = [_row(p, valuation, usage, outlooks.get(p.id), stat_tags, current_week) for p in players]
+            current_week: int | None, playoffs: Playoffs | None = None) -> PlayerComparison:
+    rows = [_row(p, valuation, usage, outlooks.get(p.id), stat_tags, current_week, playoffs) for p in players]
     return PlayerComparison(players=rows, leaders=leaders(rows))
 
 
 def _row(player: Player, valuation: ValuationService, usage: UsageData, outlook: PlayerOutlook | None,
-         stat_tags: dict[str, list[PlayerTag]], current_week: int | None) -> ComparedPlayer:
+         stat_tags: dict[str, list[PlayerTag]], current_week: int | None,
+         playoffs: Playoffs | None = None) -> ComparedPlayer:
     weekly = usage.usage(player)
     played = [w for w in weekly.weeks if w.status == "played"]
     points = [w.points for w in played if w.points is not None]
@@ -49,7 +50,7 @@ def _row(player: Player, valuation: ValuationService, usage: UsageData, outlook:
         schedule_rank=rank,
         schedule_teams=teams,
         schedule_label=schedule_label(rank, teams) if rank else None,
-        tags=player_tags(player, stat_tags, outlook, current_week),
+        tags=player_tags(player, stat_tags, outlook, current_week, playoffs),
         usage=weekly,
     )
 
