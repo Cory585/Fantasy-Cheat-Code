@@ -534,7 +534,7 @@ so simultaneous requests can't slip past the cap. Making and removing leagues is
 
 **Importing from Sleeper or ESPN** (`app/api/league_import.py`, `app/services/league_import.py`).
 My team's import panel reads a league, lets you pick your team, and imports it into the league
-being edited:
+being edited. Every route needs `X-Profile-Key`:
 
 | Request | Does |
 |---|---|
@@ -543,13 +543,18 @@ being edited:
 | `POST /leagues/{id}/import` | Imports a team: the preview's body plus `"team_id"`. Replaces the roster, lineup spots, and the settings the provider has; saves every team's roster; names the league after the provider's on its first import. Takes `If-Match` like `PUT`. Returns `{"league", "unmatched", "mates"}` |
 | `GET /leagues/{id}/mates` | Every team as of the last import (`roster` in our ids, `waiver_position`, `mine`), yours first |
 
-Sleeper's league API is public. ESPN's private leagues also need `"espn_s2"` and `"swid"` (and
-take `"season"`, default the current one); they're sent to ESPN for that request only, never
+Sleeper's league API is public (a league in another sport is `404`). Both take `"season"`
+(default the current one; it only matters for ESPN, whose league ids carry over from season to
+season, and the username search). ESPN's private leagues also need `"espn_s2"` and `"swid"`; they're sent to ESPN for that request only, never
 stored or logged, so syncing a private league again asks for them again. Players are matched by
 id (Sleeper's are ours; a Sleeper defense's id is its team) or `espn_id`, and a defense the ids
-miss by its team. Anyone still unmatched is returned in `unmatched` and kept on the league's
-`imported` (`provider`, `league_id`, `season`, `team_id`, `team_name`, `league_name`, `synced`,
-`unmatched`), never silently dropped. Lineup spots map to ours where they fit: two-position
+miss by its team. Your players left off, because we don't have them (`reason: "not_in_pool"`) or
+the roster already holds 40 (`"roster_full"`), are returned in `unmatched` and kept on the
+league's `imported` (`provider`, `league_id`, `season`, `team_id`, `team_name`, `league_name`,
+`synced`, `unmatched`), never silently dropped; other teams' rosters keep only the players we
+have. A league whose scoring leaves receptions out is standard. `waiver_position` is `null` in a
+FAAB league (Sleeper's `waiver_type` 2, ESPN's acquisition budget). ESPN playoff weeks follow
+the league's matchup periods, so two-week matchups come out right. Lineup spots map to ours where they fit: two-position
 flexes become FLEX, OP and SUPER_FLEX become SUPERFLEX, and IDP, bench, IR, and taxi spots are
 left out. Teams go in a `league_mates` table, scoped to the profile and removed with the league.
 

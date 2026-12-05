@@ -181,7 +181,7 @@ says its stats aren't available yet.
 | `GET /defenses/{team}` | One defense by position group and unit, with league ranks, fantasy points allowed, and next games' DST projections |
 | `GET /leagues`, `POST /leagues` | The leagues on a profile (`X-Profile-Key` header), and adding one |
 | `GET /leagues/{id}`, `PUT /leagues/{id}`, `DELETE /leagues/{id}` | One league: read, save (send `If-Match` with its `version` to refuse overwriting a newer save: `409 league_conflict`), remove |
-| `POST /leagues/import/preview`, `POST /leagues/{id}/import` | Import your team from a Sleeper or ESPN league into a league on the profile (or sync it again), with players we don't have listed |
+| `POST /leagues/import/sleeper-leagues`, `POST /leagues/import/preview`, `POST /leagues/{id}/import` | Find a Sleeper user's leagues, read a Sleeper or ESPN league's teams, and import yours into a league on the profile (or sync it again), listing any players left off |
 | `GET /leagues/{id}/mates` | Every team's roster in an imported league, read-only |
 | `GET /flags`, `PUT /flags/{player_id}`, `DELETE /flags/{player_id}` | Flagged players (waiver targets) on a profile (`X-Profile-Key` header): list, flag (optionally with a private `note`), unflag; up to 100 |
 | `GET /searches`, `POST /searches`, `PUT /searches/{id}`, `DELETE /searches/{id}` | Saved Player finder searches on a profile (`X-Profile-Key` header): list, save, rename or refresh, remove; up to 20 |
