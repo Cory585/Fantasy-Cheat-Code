@@ -35,14 +35,16 @@ def test_importing_a_sleeper_team_fills_the_league_and_syncs_again(page):
     page.select_option("#import-team", "2")
     page.click("#import-run")
 
-    expect(page.locator("#import-status")).to_contain_text("Imported sam: 3 players, 1 not in this site's player pool")
+    expect(page.locator("#import-status")).to_contain_text("Imported sam: 3 players, 1 left off (listed below).")
     expect(page.locator(".team-item")).to_have_count(3)
     expect(page.locator("#team-name-input")).to_have_value("Group Chat League")
     expect(page.locator('output[aria-label="SUPERFLEX spots"]')).to_have_text("1")
     expect(page.locator("#import-source")).to_contain_text("Imported from Sleeper: Group Chat League, as sam.")
-    expect(page.locator("#import-unmatched-summary")).to_have_text("1 player wasn't matched")
+    expect(page.locator("#import-unmatched-summary")).to_have_text("1 player was left off")
     expect(page.locator("#import-unmatched-list li")).to_have_text(["Sleeper player 9999"])
     expect(page.locator("#import-choose")).to_be_hidden()
+    expect(page.locator("#import-sync")).to_be_focused()
+    expect(page.locator("#team-name-input")).to_be_enabled()
     saved = league(page)
     assert saved["roster"] == ["qb1", "wr1", "dst1"] and saved["settings"]["scoring"] == "half_ppr"
 
@@ -105,7 +107,7 @@ def test_a_private_espn_league_asks_for_cookies_and_never_keeps_them(page):
     page.click("#import-find")
     expect(page.locator("#import-team option")).to_have_count(2)
     page.click("#import-run")
-    expect(page.locator("#import-status")).to_contain_text("Imported Team One: 1 player, 2 not in this site's player pool")
+    expect(page.locator("#import-status")).to_contain_text("Imported Team One: 1 player, 2 left off")
     # Matched by team: ESPN's id for a defense isn't ours. The QB has no ESPN id here.
     expect(page.locator(".team-item")).to_have_count(1)
     expect(page.locator("#import-unmatched-list li")).to_have_text(
@@ -138,3 +140,45 @@ def test_an_import_over_a_league_changed_elsewhere_shows_the_latest(page):
     expect(page.locator("#team-name-input")).to_have_value("Elsewhere")
     page.click("#import-run")  # the version is current now
     expect(page.locator("#import-status")).to_contain_text("Imported Touchdown Town")
+
+
+def test_editing_waits_for_an_import_and_a_double_click_reads_once(page):
+    sleeper, _ = use(sleeper_routes())
+    page.goto("/team/")
+    page.fill("#team-name-input", "Mine")
+    expect(page.locator("#save-status")).to_have_text("Saved.")
+    page.fill("#import-league", SLEEPER_ID)
+    page.dblclick("#import-find")
+    expect(page.locator("#import-team option")).to_have_count(4)
+    assert sum(1 for url, _, _ in sleeper.calls if url.endswith(f"/league/{SLEEPER_ID}")) == 1
+
+    # Hold the import at the server, and check the roster can't be edited meanwhile.
+    held = []
+    page.route("**/import", lambda route: held.append(route))
+    page.click("#import-run")
+    wait = 0
+    while not held and wait < 100:
+        page.wait_for_timeout(50)
+        wait += 1
+    expect(page.locator("#team-name-input")).to_be_disabled()
+    expect(page.locator("#team-search")).to_be_disabled()
+    expect(page.locator("#import-find")).to_be_disabled()
+    held[0].continue_()
+    expect(page.locator("#import-status")).to_contain_text("Imported Touchdown Town")
+    expect(page.locator("#team-name-input")).to_be_enabled()
+
+
+def test_a_private_league_on_sync_switches_the_form_to_espn(page):
+    _, espn = use(espn={"/leagues/777": fixture("espn_league.json")})
+    page.goto("/team/")
+    page.select_option("#import-provider", "espn")
+    page.fill("#import-league", "777")
+    page.click("#import-find")
+    page.click("#import-run")
+    expect(page.locator("#import-sync")).to_be_focused()
+    espn.routes["/leagues/777"] = status_error(403)
+    page.select_option("#import-provider", "sleeper")
+    page.click("#import-sync")
+    expect(page.locator("#import-status")).to_contain_text("ESPN says this league is private")
+    expect(page.locator("#import-provider")).to_have_value("espn")
+    expect(page.locator("#import-s2")).to_be_focused()
