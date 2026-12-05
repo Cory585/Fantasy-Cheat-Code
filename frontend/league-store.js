@@ -15,8 +15,8 @@
 // so they can reload. Nothing is overwritten until the page loads the newer copy.
 //
 // The same profile also holds flagged players (`flags`, used through /flags.js) and saved
-// Player finder searches (`searches`, used through /saved-searches.js), and reads its waiver
-// wire (`waivers`, used by /waivers/).
+// Player finder searches (`searches`, used through /saved-searches.js), reads its waiver
+// wire (`waivers`, used by /waivers/), and imports leagues from Sleeper and ESPN (`imports`, used by /team/).
 
 window.LeagueStore = (() => {
   const PROFILE_KEY = "fcc.profile.v1";
@@ -111,6 +111,9 @@ window.LeagueStore = (() => {
     if (path.startsWith("/flags")) return { change: "flag changes", things: "flagged players" };
     if (path.startsWith("/searches")) return { change: "search changes", things: "saved searches" };
     if (path.startsWith("/waivers")) return { change: "requests", things: "waiver pickups" };
+    if (/^\/leagues\/(import\/|[^/]+\/import$)/.test(path)) {
+      return { change: "imports", things: "league import", invalid: "Check the league id, and the cookies if you added them." };
+    }
     return { change: "league changes", things: "leagues", invalid: "That league couldn't be saved: check its name, spots, and roster." };
   }
 
@@ -175,6 +178,8 @@ window.LeagueStore = (() => {
   // The server's rule (app/models/league.py): 1 to 4 weeks, in order, within the regular season.
   const MAX_PLAYOFF_WEEKS = 4;
   const LAST_WEEK = 18;
+  const SCORING = ["standard", "half_ppr", "ppr"];
+  const MAX_TEAMS = 32;
   function validPlayoffWeeks(weeks) {
     if (!Array.isArray(weeks) || weeks.length !== 2 || !weeks.every(Number.isInteger)) return false;
     const [first, last] = weeks;
@@ -195,8 +200,14 @@ window.LeagueStore = (() => {
       league.roster = [...new Set(raw.roster.filter((id) => typeof id === "string" && ID_PATTERN.test(id)))]
         .slice(0, MAX_ROSTER);
     }
+    // Settings go back with each save, which replaces them all, so keep every one the league has.
+    const settings = {};
     const weeks = raw.settings?.playoff_weeks;
-    if (validPlayoffWeeks(weeks)) league.settings = { playoff_weeks: [weeks[0], weeks[1]] };
+    if (validPlayoffWeeks(weeks)) settings.playoff_weeks = [weeks[0], weeks[1]];
+    if (SCORING.includes(raw.settings?.scoring)) settings.scoring = raw.settings.scoring;
+    const teams = raw.settings?.teams;
+    if (Number.isInteger(teams) && teams >= 2 && teams <= MAX_TEAMS) settings.teams = teams;
+    if (Object.keys(settings).length) league.settings = settings;
     return league;
   }
 
@@ -418,10 +429,34 @@ window.LeagueStore = (() => {
   // `params`: a URLSearchParams of /waivers' query (horizon, position, league, teams).
   const waivers = (params) => call("GET", `/waivers?${params}`);
 
+  // ---------- Importing from Sleeper and ESPN ----------
+
+  // `source`: {provider: "sleeper" | "espn", league_id, season?, espn_s2?, swid?}. ESPN cookies
+  // go to the server for that one request and aren't kept, there or here.
+  const imports = {
+    // A Sleeper user's leagues this season: {leagues: [{league_id, name, season, teams}]}.
+    sleeperLeagues: (username) => call("POST", "/leagues/import/sleeper-leagues", { username }),
+    // The league's settings and teams, to pick yours from. Saves nothing.
+    preview: (source) => call("POST", "/leagues/import/preview", source),
+    // Imports your team (`source.team_id`) into league `id`, checked against the version this
+    // page last saw like a save. Resolves to {league, unmatched, mates}; a 409 rejects with
+    // `error.conflict`, as `save` does.
+    async run(id, source, options = {}) {
+      const result = await call("POST", `/leagues/${encodeURIComponent(id)}/import`, source,
+        { ...options, headers: ifMatch(id) });
+      remember(result.league);
+      announce();
+      return result;
+    },
+    // Every team in the league as last imported: {league_id, synced, teams: [{id, name, roster, mine, ...}]}.
+    mates: (id) => call("GET", `/leagues/${encodeURIComponent(id)}/mates`),
+  };
+
   return {
     flags,
     searches,
     waivers,
+    imports,
     SLOTS, DEFAULT_SLOTS, DEFAULT_PLAYOFF_WEEKS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
     profileKey, useProfileKey, isValidKey, isPersistent: () => (profileKey(), persistent),
     list, create, save, remove, clean, playoffWeeks, validPlayoffWeeks, activeLeague, setActive, hasTeam, onChange, picker,
