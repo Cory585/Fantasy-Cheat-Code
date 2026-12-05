@@ -105,10 +105,14 @@ def _name(text: object, fallback: str) -> str:
 
 
 def parse_sleeper(league: dict, rosters: list[dict], users: list[dict]) -> SourceLeague:
-    """A Sleeper league from /league/{id}, its /rosters, and its /users."""
+    """A Sleeper league from /league/{id}, its /rosters, and its /users. Raises ImportNotFound
+    for a league in another sport (Sleeper's ids are shared across sports)."""
+    if league.get("sport", "nfl") != "nfl":
+        raise ImportNotFound(str(league.get("league_id")))
     settings = league.get("settings") or {}
     scoring = league.get("scoring_settings") or {}
-    rec = scoring.get("rec")
+    # A league that scores receptions at 0 may leave `rec` out entirely: that's standard.
+    rec = scoring.get("rec", 0.0 if scoring else None)
     round_type = settings.get("playoff_round_type") or 0  # 1: two-week final; 2: two weeks a round
     rounds = _rounds(settings.get("playoff_teams"))
     weeks = rounds * 2 if round_type == 2 else rounds + (1 if round_type == 1 else 0)
@@ -148,6 +152,23 @@ def _espn_team_name(team: dict) -> str:
     return _name(name, f"Team {team.get('id')}")
 
 
+def _espn_playoffs(schedule: dict) -> tuple[int, int] | None:
+    """The NFL weeks of an ESPN league's playoffs. `matchupPeriods` maps each matchup period to
+    its weeks (scoring periods), so multi-week matchups and late starts come out right; without
+    it, a matchup period is taken to be one week from week 1."""
+    regular = schedule.get("matchupPeriodCount")
+    if not isinstance(regular, int):
+        return None
+    length = schedule.get("playoffMatchupPeriodLength")
+    rounds = _rounds(schedule.get("playoffTeamCount"))
+    periods = schedule.get("matchupPeriods")
+    if isinstance(periods, dict) and periods:
+        weeks = [w for period in range(regular + 1, regular + rounds + 1)
+                 for w in periods.get(str(period)) or [] if isinstance(w, int)]
+        return _playoffs(min(weeks), max(weeks) - min(weeks) + 1) if weeks else None
+    return _playoffs(regular + 1, rounds * (length if isinstance(length, int) and length > 0 else 1))
+
+
 def parse_espn(data: dict, league_id: str, season: int) -> SourceLeague:
     """An ESPN league from its JSON (views mRoster, mTeam, mSettings)."""
     settings = data.get("settings") or {}
@@ -155,12 +176,12 @@ def parse_espn(data: dict, league_id: str, season: int) -> SourceLeague:
     slots = _slots((ESPN_SLOTS[int(slot)], n) for slot, n in counts.items()
                    if str(slot).isdigit() and int(slot) in ESPN_SLOTS and isinstance(n, int) and n > 0)
     items = (settings.get("scoringSettings") or {}).get("scoringItems") or []
-    rec = next((i.get("points") for i in items if isinstance(i, dict) and i.get("statId") == ESPN_STAT_RECEPTIONS), None)
-    schedule = settings.get("scheduleSettings") or {}
-    regular = schedule.get("matchupPeriodCount")
-    length = schedule.get("playoffMatchupPeriodLength") or 1
-    playoffs = _playoffs(regular + 1 if isinstance(regular, int) else None,
-                         _rounds(schedule.get("playoffTeamCount")) * (length if isinstance(length, int) else 1))
+    # ESPN leaves receptions out of the scoring items when they score 0: that's standard.
+    rec = next((i.get("points") for i in items if isinstance(i, dict) and i.get("statId") == ESPN_STAT_RECEPTIONS),
+               0.0 if items else None)
+    playoffs = _espn_playoffs(settings.get("scheduleSettings") or {})
+    # A FAAB league has a budget instead of a waiver order, though ESPN still sends a rank.
+    faab = bool((settings.get("acquisitionSettings") or {}).get("isUsingAcquisitionBudget"))
     members = {m.get("id"): m for m in data.get("members") or [] if isinstance(m, dict)}
     teams = []
     for team in data.get("teams") or []:
@@ -180,8 +201,9 @@ def parse_espn(data: dict, league_id: str, season: int) -> SourceLeague:
                 position=ESPN_POSITIONS.get(info.get("defaultPositionId")),
                 team=ESPN_TEAMS.get(info.get("proTeamId"))))
         rank = team.get("waiverRank")
+        waiver = rank if isinstance(rank, int) and rank > 0 and not faab else None
         teams.append(SourceTeam(id=str(team["id"]), name=_espn_team_name(team), owner=_name(owner, "") or None,
-                                players=players, waiver_position=rank if isinstance(rank, int) and rank > 0 else None))
+                                players=players, waiver_position=waiver))
     teams.sort(key=lambda t: int(t.id))
     return SourceLeague(
         provider="espn", league_id=league_id, season=int(data.get("seasonId") or season),
@@ -193,12 +215,14 @@ def parse_espn(data: dict, league_id: str, season: int) -> SourceLeague:
 
 
 def match_players(team: SourceTeam, players: list[Player]) -> tuple[list[str], list[UnmatchedPlayer]]:
-    """Our ids for the team's players (at most MAX_ROSTER), and the players we don't have."""
+    """Our ids for the team's players, and the players left off: those we don't have, and any
+    past MAX_ROSTER (`reason="roster_full"`)."""
     by_id = {p.id: p for p in players}
     by_espn = {p.espn_id: p for p in players if p.espn_id is not None}
     defenses = {p.team: p for p in players if p.position == Position.DST and p.team}
     ids: list[str] = []
     unmatched = []
+    full = []
     for source in team.players:
         player = by_espn.get(source.espn_id) if source.espn_id is not None else by_id.get(source.provider_id)
         if player is None and source.position == "DST" and source.team:
@@ -207,8 +231,12 @@ def match_players(team: SourceTeam, players: list[Player]) -> tuple[list[str], l
             unmatched.append(UnmatchedPlayer(provider_id=source.provider_id, name=source.name,
                                              position=source.position, team=source.team))
         elif player.id not in ids:
-            ids.append(player.id)
-    return ids[:MAX_ROSTER], unmatched
+            if len(ids) < MAX_ROSTER:
+                ids.append(player.id)
+            else:
+                full.append(UnmatchedPlayer(provider_id=source.provider_id, name=player.name,
+                                            position=player.position.value, team=player.team, reason="roster_full"))
+    return ids, unmatched + full
 
 
 def league_name(source: SourceLeague) -> str:

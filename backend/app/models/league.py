@@ -90,12 +90,15 @@ Provider = Literal["sleeper", "espn"]
 
 
 class UnmatchedPlayer(BaseModel):
-    """A player on the imported roster who isn't in our player pool, so isn't on the league."""
+    """A player on the imported roster who isn't on the league: not in our player pool, or past
+    the roster limit."""
 
     provider_id: str
     name: str | None = Field(default=None, description="As the provider names him (Sleeper rosters list only ids)")
     position: str | None = None
     team: str | None = None
+    reason: Literal["not_in_pool", "roster_full"] = Field(
+        default="not_in_pool", description="Not in our player pool, or past the 40-player roster limit")
 
 
 class LeagueImport(BaseModel):
