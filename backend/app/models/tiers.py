@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from app.models.game_environment import GameEnvironment
 from app.models.player import Position
+from app.models.playoffs import PlayoffSchedule
 
 
 class TierPlayer(BaseModel):
@@ -25,6 +26,8 @@ class TierPlayer(BaseModel):
     opponent: str | None = Field(default=None, description="The week's opponent (week view, with a schedule)")
     home: bool | None = None
     environment: GameEnvironment | None = None
+    playoffs: PlayoffSchedule | None = Field(
+        default=None, description="With playoff_weeks: the team's playoff opponents, graded for the position")
 
 
 class Tier(BaseModel):
@@ -43,4 +46,5 @@ class TierList(BaseModel):
     week: int | None = Field(default=None, description="The week, when horizon is 'week'")
     teams: int = Field(description="League size, which sets how deep the list goes (and flex replacement levels)")
     metric: Literal["points", "value_over_replacement"]
+    playoff_weeks: tuple[int, int] | None = Field(default=None, description="The playoff weeks asked for, if any")
     tiers: list[Tier]

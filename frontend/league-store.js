@@ -170,6 +170,15 @@ window.LeagueStore = (() => {
   }
 
   // Keep only well-formed values, so a hand-edited entry can't break a request.
+  // The server's rule (app/models/league.py): 1 to 4 weeks, in order, within the regular season.
+  const MAX_PLAYOFF_WEEKS = 4;
+  const LAST_WEEK = 18;
+  function validPlayoffWeeks(weeks) {
+    if (!Array.isArray(weeks) || weeks.length !== 2 || !weeks.every(Number.isInteger)) return false;
+    const [first, last] = weeks;
+    return first >= 1 && last <= LAST_WEEK && last >= first && last - first < MAX_PLAYOFF_WEEKS;
+  }
+
   function clean(raw) {
     const league = { name: "", slots: { ...DEFAULT_SLOTS }, roster: [] };
     if (!raw || typeof raw !== "object") return league;
@@ -184,13 +193,20 @@ window.LeagueStore = (() => {
       league.roster = [...new Set(raw.roster.filter((id) => typeof id === "string" && ID_PATTERN.test(id)))]
         .slice(0, MAX_ROSTER);
     }
+    const weeks = raw.settings?.playoff_weeks;
+    if (validPlayoffWeeks(weeks)) league.settings = { playoff_weeks: [weeks[0], weeks[1]] };
     return league;
   }
 
+  // Settings are sent only when the league has them: a save without them keeps the server's.
   const body = (league) => {
-    const { name, slots, roster } = clean(league);
-    return { name, slots, roster };
+    const { name, slots, roster, settings } = clean(league);
+    return settings ? { name, slots, roster, settings } : { name, slots, roster };
   };
+
+  // A league's playoff weeks, [first, last] (the server's default for a league without them).
+  const DEFAULT_PLAYOFF_WEEKS = [15, 17];
+  const playoffWeeks = (league) => clean(league).settings?.playoff_weeks || DEFAULT_PLAYOFF_WEEKS;
 
   // Tell other tabs that the leagues changed (they listen with `onChange`).
   function announce() {
@@ -397,8 +413,8 @@ window.LeagueStore = (() => {
   return {
     flags,
     searches,
-    SLOTS, DEFAULT_SLOTS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
+    SLOTS, DEFAULT_SLOTS, DEFAULT_PLAYOFF_WEEKS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
     profileKey, useProfileKey, isValidKey, isPersistent: () => (profileKey(), persistent),
-    list, create, save, remove, clean, activeLeague, setActive, hasTeam, onChange, picker,
+    list, create, save, remove, clean, playoffWeeks, validPlayoffWeeks, activeLeague, setActive, hasTeam, onChange, picker,
   };
 })();

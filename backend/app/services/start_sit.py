@@ -204,6 +204,10 @@ class StartSitAdvisor:
             recent_ppg=round(ppg, 2) if ppg is not None else None, recent_games=n_games, reasons=reasons,
         )
 
+    def rank(self, players: Sequence[Player], week: int) -> list[PlayerWeek]:
+        """Every player's outlook for one week, most expected points first (ties: higher floor)."""
+        return sorted((self.evaluate(p, week) for p in players), key=_rank_key, reverse=True)
+
     def compare(
         self,
         players: Sequence[Player],
