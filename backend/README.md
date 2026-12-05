@@ -641,9 +641,12 @@ players on none of its leagues' rosters, from `app/services/waivers.py`.
 values) minus a replacement-level player at the position, not floored at 0, since most of the
 wire sits below that line and the order there still matters. This week: start/sit's expected
 points (injuries, byes, matchup, and the K/DST models count; players on bye or whose game is over
-are left out). Then bonuses, in points per game, for signs of a growing role that projections
+are left out) minus the week's replacement level, from the same lineup fill over the providers'
+projections for that week, so streaming QBs, kickers, and defenses don't bury every RB, WR, and
+TE. `over_replacement` is that difference for either horizon. Then bonuses, in points per game, for signs of a growing role that projections
 are slow to catch (`BONUSES`): an **opening** (a teammate at the same position who outscored the
-player this season is Out or on IR on the latest injury report) 2.0, **Snaps rising** 1.5,
+player this season is Out or on IR on the latest injury report, and the player isn't out
+himself) 2.0, **Snaps rising** 1.5,
 **Trending adds** 1.0, and a **Hot streak** 0.75. Rest of season, a bonus counts for up to 4 of
 the games left; for the week, once. Each candidate has `reasons` (projection, opening, tags,
 schedule, injury), each marked `plus`, `minus`, or `neutral`. Only the best 200 unrostered
@@ -651,8 +654,9 @@ players by projection are scored.
 
 **Drop.** With `league`: the bench player (not in the best lineup by rest-of-season projection)
 with the least rest-of-season value whose loss still leaves as full a lineup in every remaining
-week (byes and Out/IR players sit out), so a backup who covers a bye is kept. `null` when every
-bench player is needed, or there's no bench.
+week (byes sit out, as do players on IR every week and players listed Out this week only), so a
+backup who covers a bye is kept. `null` when every bench player is needed, or there's no bench,
+with a warning saying so.
 
 The page filters by horizon, position, league size, and league, and to flagged players (a view
 of the same list); filters are kept in the link. Errors: `401 profile_key_required`,
