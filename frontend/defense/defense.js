@@ -24,6 +24,9 @@
     allowed: $("df-allowed"),
     upcoming: $("df-upcoming"),
     upcomingNote: $("df-upcoming-note"),
+    playoffs: $("df-playoffs"),
+    playoffsHeading: $("playoffs-heading"),
+    playoffsNote: $("df-playoffs-note"),
     league: $("df-league"),
     head: $("df-table-head"),
     body: $("df-table-body"),
@@ -49,6 +52,9 @@
   let loading = 0; // id of the latest team request, so a slow older one can't overwrite it
   let shown = null; // the team whose breakdown is on screen
   const best = { data: null, all: false, loading: 0, rostered: new Set() };
+  // The active league's fantasy playoff weeks (from My team), or the usual 15-17.
+  let playoffWeeks = Store.DEFAULT_PLAYOFF_WEEKS;
+  const leaguesLoaded = loadRostered();
 
   // ---------- helpers ----------
 
@@ -201,25 +207,52 @@
       els.upcoming.replaceChildren(el("li", "df-empty", "No upcoming games in this season's schedule."));
       return;
     }
-    els.upcoming.replaceChildren(...games.map((g) => {
-      const item = el("li", `df-game ${g.rank ? tone(g.rank, g.teams) : ""}`);
-      const when = el("div", "df-game-when");
-      when.append(el("span", "df-game-week", `Week ${g.week}`), el("span", "df-game-opp", `${g.home ? "vs" : "at"} ${g.opponent}`));
-      const proj = el("div", "df-game-proj");
-      if (g.projection != null) {
-        proj.append(el("span", "df-game-points", g.projection.toFixed(1)), el("span", "df-game-rank", `${ordinal(g.rank)} of ${g.teams}`));
-      } else {
-        proj.append(el("span", "df-game-rank", "No projection"));
+    els.upcoming.replaceChildren(...games.map(gameItem));
+  }
+
+  function gameItem(g) {
+    const item = el("li", `df-game ${g.rank ? tone(g.rank, g.teams) : ""}`);
+    const when = el("div", "df-game-when");
+    when.append(el("span", "df-game-week", `Week ${g.week}`), el("span", "df-game-opp", `${g.home ? "vs" : "at"} ${g.opponent}`));
+    const proj = el("div", "df-game-proj");
+    if (g.projection != null) {
+      proj.append(el("span", "df-game-points", g.projection.toFixed(1)), el("span", "df-game-rank", `${ordinal(g.rank)} of ${g.teams}`));
+    } else {
+      proj.append(el("span", "df-game-rank", "No projection"));
+    }
+    item.append(when, proj);
+    if (g.factors.length) {
+      const reasons = el("ul", "df-game-factors");
+      for (const [text, points] of g.factors) {
+        reasons.append(el("li", points >= 0 ? "is-plus" : "is-minus", `${points >= 0 ? "+" : "−"}${Math.abs(points).toFixed(1)} ${text}`));
       }
-      item.append(when, proj);
-      if (g.factors.length) {
-        const reasons = el("ul", "df-game-factors");
-        for (const [text, points] of g.factors) {
-          reasons.append(el("li", points >= 0 ? "is-plus" : "is-minus", `${points >= 0 ? "+" : "−"}${Math.abs(points).toFixed(1)} ${text}`));
-        }
-        item.append(reasons);
+      item.append(reasons);
+    }
+    return item;
+  }
+
+  function renderPlayoffs(data) {
+    const [first, last] = data.playoff_weeks || playoffWeeks;
+    els.playoffsHeading.textContent = `Fantasy playoffs, ${first === last ? `week ${first}` : `weeks ${first}–${last}`}`;
+    const games = data.playoffs || [];
+    if (!games.length) {
+      els.playoffsNote.textContent = "Playoff games show once this season's schedule is loaded.";
+      els.playoffs.replaceChildren();
+      return;
+    }
+    const byes = games.filter((g) => !g.opponent).map((g) => g.week);
+    els.playoffsNote.textContent = byes.length
+      ? `On bye in week ${byes.join(" and ")}: you'll need another defense then.`
+      : "Each playoff week's DST projection. Set your league's playoff weeks on My team.";
+    els.playoffs.replaceChildren(...games.map((g) => {
+      if (!g.opponent) {
+        const item = el("li", "df-game is-bad");
+        const when = el("div", "df-game-when");
+        when.append(el("span", "df-game-week", `Week ${g.week}`), el("span", "df-game-opp", "Bye"));
+        item.append(when, el("div", "df-game-proj"));
+        return item;
       }
-      return item;
+      return gameItem(g);
     }));
   }
 
@@ -236,7 +269,9 @@
     setBusy(true);
     let data;
     try {
-      data = await getJson(`/defenses/${encodeURIComponent(team)}`, "Couldn't load that defense");
+      await leaguesLoaded; // the playoff weeks come from the active league
+      const weeks = `playoff_weeks=${playoffWeeks.join("-")}`;
+      data = await getJson(`/defenses/${encodeURIComponent(team)}?${weeks}`, "Couldn't load that defense");
     } catch (error) {
       if (id !== loading) return;
       setBusy(false);
@@ -253,6 +288,7 @@
     renderUnits(data.units);
     renderAllowed(data.fantasy_allowed);
     renderUpcoming(data.upcoming);
+    renderPlayoffs(data);
     els.team.hidden = false;
     document.title = `${teamName(data.summary)} Defense Breakdown`;
     remember(team);
@@ -354,6 +390,7 @@
     try {
       const { leagues } = await Store.list();
       best.rostered = new Set(leagues.flatMap((league) => league.roster));
+      playoffWeeks = Store.playoffWeeks(Store.activeLeague(leagues) || {});
     } catch {
       best.rostered = new Set();
     }
@@ -466,7 +503,7 @@
 
   async function startWeek() {
     els.week.hidden = false;
-    const [meta] = await Promise.all([loadMeta(), loadRostered(), Flags.load().catch(() => null)]);
+    const [meta] = await Promise.all([loadMeta(), leaguesLoaded, Flags.load().catch(() => null)]);
     const [first, last] = meta?.weeks || [];
     const current = meta?.current_week;
     if (first && last && current) {
@@ -499,8 +536,11 @@
     if (shown === team && still) els.name.focus({ preventScroll: true });
   });
   Store.onChange(async () => {
+    const before = playoffWeeks.join("-");
     await loadRostered();
     markRostered();
+    // The active league's playoff weeks changed (on My team, in another tab): reload them.
+    if (shown && playoffWeeks.join("-") !== before) showTeam(shown, { push: false });
   });
 
   // ---------- start ----------
