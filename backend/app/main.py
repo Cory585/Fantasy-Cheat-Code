@@ -99,8 +99,8 @@ limiter = RateLimiter(
         # Connecting a live draft reads ESPN and holds the league's cookies in memory.
         Rule("live-draft-start", burst=6, per_second=0.05,
              matches=lambda path: path == "/draft/live", methods=frozenset({"POST"})),
-        # Importing a league reads Sleeper or ESPN (a preview, then the import): the same
-        # small bucket, with room for one import's few requests at once.
+        # Importing a league reads Sleeper or ESPN (a lookup, a preview, then the import): a
+        # small bucket like live draft's, with room for one import's few requests at once.
         Rule("league-import", burst=8, per_second=0.1, matches=_is_import, methods=frozenset({"POST"})),
     ],
     trust_proxy=settings.trust_proxy,

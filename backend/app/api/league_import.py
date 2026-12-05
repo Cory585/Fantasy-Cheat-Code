@@ -8,7 +8,11 @@
 Importing replaces the league's roster, lineup spots, and the settings the provider has
 (scoring, team count, playoff weeks), and saves every team's roster read-only for waiver
 availability and trade partners. Its first import also names the league after the
-provider's. Players we don't have are listed in `unmatched`, never silently dropped.
+provider's. Your players we don't have (or past the 40-player limit) are listed in
+`unmatched`, never silently dropped; other teams' rosters keep only the players we have.
+
+Every route needs the profile key (`X-Profile-Key`), so reading the providers isn't open to
+anyone.
 
 ESPN's private leagues need the `espn_s2` and `SWID` cookies. They're sent to ESPN for that
 one request and never stored or logged, so syncing a private league again asks for them
@@ -88,7 +92,7 @@ def _read(importer: LeagueImporter, source: ImportSource) -> SourceLeague:
 
 
 @router.post("/import/sleeper-leagues", response_model=SleeperLeagues)
-def sleeper_leagues(body: SleeperLookup, importer: Importer) -> SleeperLeagues:
+def sleeper_leagues(body: SleeperLookup, owner: Owner, importer: Importer) -> SleeperLeagues:
     """A Sleeper user's NFL leagues in a season (the current one by default)."""
     try:
         return importer.sleeper_leagues(body.username, _season(body.season))
@@ -99,7 +103,7 @@ def sleeper_leagues(body: SleeperLookup, importer: Importer) -> SleeperLeagues:
 
 
 @router.post("/import/preview", response_model=ImportPreview)
-def preview_import(body: ImportSource, importer: Importer) -> ImportPreview:
+def preview_import(body: ImportSource, owner: Owner, importer: Importer) -> ImportPreview:
     """The league's settings and teams, to choose yours from. Nothing is saved."""
     source = _read(importer, body)
     return ImportPreview(
@@ -127,9 +131,11 @@ def import_league(league_id: LeagueId, body: ImportRequest, owner: Owner, store:
 
     pool = players.list()
     roster, unmatched = match_players(mine, pool)
+    # Your team always, then the others up to the most a league can have.
+    kept = [mine] + [t for t in source.teams if t is not mine][:MAX_TEAMS - 1]
     mates = [LeagueMate(id=t.id, name=t.name, owner=t.owner, roster=match_players(t, pool)[0],
-                        waiver_position=t.waiver_position, mine=t.id == mine.id)
-             for t in source.teams[:MAX_TEAMS]]
+                        waiver_position=t.waiver_position, mine=t is mine)
+             for t in kept]
     old = current.settings
     teams = len(source.teams) if 2 <= len(source.teams) <= MAX_TEAMS else old.teams
     new_settings = old.model_copy(update={
