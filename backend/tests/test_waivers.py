@@ -50,7 +50,8 @@ def matchups():
 def service(tags=None, injuries=None, players=PLAYERS):
     repo = InMemoryPlayerRepository(players)
     advisor = StartSitAdvisor(matchups(), 2026, (8, 18))
-    return WaiverService(players, ValuationService(repo), advisor, tags or {}, {},
+    tags = tags or {}
+    return WaiverService(players, ValuationService(repo), advisor, lambda p: tags.get(p.id, []), {},
                          injuries if injuries is not None else [InjuryEntry(player_id="star", status="Injured reserve",
                                                                             injury="Knee")])
 
@@ -79,6 +80,13 @@ def test_an_opening_and_rising_snaps_add_bonuses_with_reasons():
     assert any(r.kind == "snaps_rising" and "72%" in r.text for r in riser.reasons)
 
 
+def test_an_injured_player_gets_no_opening_himself():
+    both = [InjuryEntry(player_id="star", status="Injured reserve"), InjuryEntry(player_id="backup", status="Out")]
+    result = service(injuries=both).candidates(set(), LeagueSettings(num_teams=1, roster_slots={"WR": 1}))
+    backup = next(c for c in result if c.player.id == "backup")
+    assert backup.opening is None and backup.bonus == 0
+
+
 def test_no_opening_when_the_injured_teammate_scored_less():
     low = [InjuryEntry(player_id="backup", status="Out")]  # backup (4.5 ppg) is out; nobody gains
     result = service(injuries=low).candidates(set(), LeagueSettings(num_teams=1, roster_slots={"WR": 1}))
@@ -86,9 +94,34 @@ def test_no_opening_when_the_injured_teammate_scored_less():
 
 
 def test_week_horizon_uses_the_weeks_expected_points():
-    result = service(injuries=[]).candidates({"mine"}, LeagueSettings(), horizon="week")
+    result = service(injuries=[]).candidates({"mine"}, LeagueSettings(num_teams=1, roster_slots={"WR": 1}),
+                                             horizon="week")
     assert [c.player.id for c in result][:2] == ["solid", "riser"]
-    assert result[0].projection == 9.0 and result[0].over_replacement is None
+    # The week's replacement level: the best weekly projection left after mine (12) starts.
+    assert result[0].projection == 9.0 and result[0].over_replacement == 0.0
+    assert "fewer than a replacement-level WR" in result[1].reasons[0].text
+
+
+def test_week_horizon_leaves_out_players_on_bye():
+    on_bye = Player(id="idle", name="Idle", position=Position.WR, team="GGG", ros_projection=80.0, bye_week=WEEK,
+                    weekly_projections={WEEK: {"sleeper": 15.0}})  # no schedule for GGG: its bye week counts
+    result = service(injuries=[], players=PLAYERS + [on_bye]).candidates(set(), LeagueSettings(), horizon="week")
+    assert "idle" not in [c.player.id for c in result]
+
+
+def test_week_ranks_positions_against_their_own_replacement_level():
+    qb = Player(id="qb", name="QB", position=Position.QB, team="CCC", ros_projection=200,
+                weekly_projections={WEEK: {"sleeper": 15.0, "espn": 15.0}})
+    qb2 = Player(id="qb2", name="QB 2", position=Position.QB, team="BBB", ros_projection=190,
+                 weekly_projections={WEEK: {"sleeper": 13.0, "espn": 13.0}})
+    qb3 = Player(id="qb3", name="QB 3", position=Position.QB, team="AAA", ros_projection=195,
+                 weekly_projections={WEEK: {"sleeper": 14.0, "espn": 14.0}})
+    league = LeagueSettings(num_teams=1, roster_slots={"QB": 1, "WR": 1})
+    players = PLAYERS + [qb, qb2, qb3]
+    result = service(injuries=[], players=players).candidates({"mine", "qb", "qb3"}, league, horizon="week")
+    # The free QB scores 13, more than solid's 9, but he's 1 below the QB replacement level
+    # (14) while solid is at the WR level, so the WR ranks first.
+    assert [c.player.id for c in result][:2] == ["solid", "qb2"]
 
 
 def test_drop_takes_the_least_valuable_bench_player():
@@ -98,6 +131,13 @@ def test_drop_takes_the_least_valuable_bench_player():
     assert service().drop(roster, slots).player.id == "bench2"
     # Two spots: bench1 and bench2 both sit, and bench2 has the least value.
     assert service().drop(roster, {LineupSlot.WR: 2}).player.id == "bench2"
+
+
+def test_an_out_starter_only_needs_cover_this_week():
+    # mine is Out now; bench1 covers him this week, but he's back next week, so bench2 can go.
+    out_starter = wr("mine", "DDD", 90.0, week=0.0, injury="O")
+    roster = [out_starter, PLAYERS[3], PLAYERS[5], PLAYERS[6]]  # mine (O), solid, bench1, bench2
+    assert service(players=PLAYERS[:4] + [out_starter] + PLAYERS[5:]).drop(roster, {LineupSlot.WR: 2}).player.id == "bench2"
 
 
 def test_drop_keeps_the_only_cover_for_a_bye():
@@ -144,6 +184,12 @@ def test_endpoint_filters_and_errors():
     headers = key_headers()
     body = client.get("/waivers", headers=headers, params={"position": "QB"}).json()
     assert body["candidates"] == [] and body["drop"] is None
+    # A league with no bench gets no drop, and says why.
+    league = client.post("/leagues", headers=headers, json={
+        "name": "Tight", "roster": ["bench2"],
+        "slots": {"QB": 0, "RB": 0, "WR": 1, "TE": 0, "FLEX": 0, "K": 0, "DST": 0}}).json()
+    body = client.get("/waivers", headers=headers, params={"league": league["id"]}).json()
+    assert body["drop"] is None and any("No drop to suggest" in w for w in body["warnings"])
     assert client.get("/waivers").json()["code"] == "profile_key_required"
     missing = client.get("/waivers", headers=headers, params={"league": "nosuchleague1"})
     assert missing.status_code == 404 and missing.json()["code"] == "league_not_found"
