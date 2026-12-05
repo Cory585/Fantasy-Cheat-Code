@@ -2,6 +2,8 @@
 
 from pydantic import BaseModel, Field
 
+from app.models.start_sit import PlayerWeek
+
 
 class RankedStat(BaseModel):
     key: str
@@ -82,3 +84,11 @@ class DefenseBreakdown(BaseModel):
     units: list[UnitResult]
     fantasy_allowed: list[FantasyAllowed]
     upcoming: list[UpcomingGame]
+
+
+class WeekDefenses(BaseModel):
+    season: int | None
+    week: int
+    defenses: list[PlayerWeek] = Field(description="Defenses with the week's game still to play, best expected points first")
+    played: list[PlayerWeek] = Field(description="Defenses whose game this week is final, with their actual points")
+    on_bye: list[str] = Field(description="Teams on bye this week")
