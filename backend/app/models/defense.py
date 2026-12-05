@@ -45,8 +45,9 @@ class FantasyAllowed(BaseModel):
 
 class UpcomingGame(BaseModel):
     week: int
-    opponent: str
-    home: bool
+    opponent: str | None = Field(default=None, description="None: on bye (playoff weeks only)")
+    home: bool | None = None
+    played: bool = False
     projection: float | None = Field(default=None, description="DST model projection, when the model is trained")
     rank: int | None = Field(default=None, description="Projection rank among defenses playing that week")
     teams: int = 0
@@ -82,3 +83,6 @@ class DefenseBreakdown(BaseModel):
     units: list[UnitResult]
     fantasy_allowed: list[FantasyAllowed]
     upcoming: list[UpcomingGame]
+    playoff_weeks: tuple[int, int] | None = None
+    playoffs: list[UpcomingGame] = Field(
+        default_factory=list, description="Each fantasy playoff week: the game and its DST projection, or a bye")
