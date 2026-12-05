@@ -4,7 +4,8 @@
 // /league-store.js), picked at the top. Changes save to the server a moment after the last
 // edit; the start/sit page reads the same leagues to set a lineup. With no leagues yet, the
 // first change makes one. Nothing can be edited until the leagues have loaded, so an edit
-// can't make a second league for someone who already has one.
+// can't make a second league for someone who already has one. The import panel at the top
+// (/team/import.js) fills the league from a Sleeper or ESPN league.
 
 (() => {
   const { el, loadPlayers, loadMeta, avatar, profileUrl, createSearch, POSITIONS } = window.PlayerUI;
@@ -43,6 +44,7 @@
   let loadError = null; // why the leagues didn't load (shown with a Try again button)
   let profile = null; // the profile key the leagues were loaded under; saves go there
   let playersReady = false;
+  let importer = null; // the import panel (see /team/import.js)
 
   // ---------- Saving ----------
 
@@ -163,6 +165,34 @@
     renderPlayoffs();
     renderRoster();
     renderLink();
+    importer?.render(league || null);
+  }
+
+  // ---------- Importing ----------
+
+  // Saves pending edits, then resolves to the league to import into, making one first if the
+  // profile has none yet.
+  async function ensureLeague() {
+    await flush();
+    if (!team.id && loaded) {
+      dirty = true;
+      await flush();
+    }
+    if (!team.id) throw new Error("Couldn't make a league to import into. Try again.");
+    return team.id;
+  }
+
+  function showImported(result, message) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    dirty = false; // the import replaced the roster and lineup any unsaved edit was to
+    const league = result.league;
+    leagues = leagues.some((x) => x.id === league.id)
+      ? leagues.map((x) => (x.id === league.id ? league : x))
+      : [...leagues, league];
+    Store.setActive(league.id);
+    useLeague(league);
+    say(message);
   }
 
   function renderPlayoffs() {
@@ -415,6 +445,7 @@
   // Name, steppers, and search are off until the leagues have loaded (and, for the search,
   // until there are players to find).
   function renderEditing() {
+    importer?.refresh();
     els.name.disabled = !loaded;
     els.playoffs.disabled = !loaded;
     els.reset.disabled = !loaded;
@@ -449,6 +480,13 @@
 
   async function init() {
     bind();
+    importer = window.TeamImport.mount({
+      loaded: () => loaded,
+      profile: () => profile,
+      ensureLeague,
+      onImported: showImported,
+      onConflict: adoptServerCopy,
+    });
     useLeague(null);
     renderEditing();
     const search = createSearch({

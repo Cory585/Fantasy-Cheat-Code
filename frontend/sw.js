@@ -18,7 +18,7 @@ const SHELL = [
   "/theme-boot.js", "/theme.js", "/backdrop.js", "/motion.js", "/player-search.js", "/league-store.js",
   "/flags.js", "/saved-searches.js", "/share-card.js", "/pwa.js", "/app.js", "/start-sit/start-sit.js", "/week/week.js",
   "/injuries/injuries.js", "/waivers/waivers.js", "/tiers/tiers.js", "/finder/finder.js", "/flagged/flagged.js",
-  "/defense/defense.js", "/draft/draft.js", "/team/team.js", "/profile/profile.js", "/player/player.js",
+  "/defense/defense.js", "/draft/draft.js", "/team/team.js", "/team/import.js", "/profile/profile.js", "/player/player.js",
   "/compare/compare.js",
   "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png",
 ];
