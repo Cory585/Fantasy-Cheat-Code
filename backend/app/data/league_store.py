@@ -21,7 +21,8 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from app.models.flags import Flag
-from app.models.league import League, LeagueSettings
+from app.models.league import League, LeagueImport, LeagueSettings
+from app.models.league_import import LeagueMate
 from app.models.searches import SavedSearch, SearchFilters
 
 SCHEMA = """
@@ -34,9 +35,24 @@ CREATE TABLE IF NOT EXISTS leagues (
     created_at  REAL NOT NULL,      -- unix time
     updated_at  REAL NOT NULL,
     version     INTEGER NOT NULL DEFAULT 1, -- goes up by one with each save
-    settings    TEXT                        -- JSON LeagueSettings; NULL = the defaults
+    settings    TEXT,                       -- JSON LeagueSettings; NULL = the defaults
+    imported    TEXT                        -- JSON LeagueImport; NULL = never imported
 );
 CREATE INDEX IF NOT EXISTS leagues_by_owner ON leagues (owner, created_at);
+-- Every team in an imported league, read-only (see app/api/league_import.py). Replaced by
+-- each import, and removed with the league.
+CREATE TABLE IF NOT EXISTS league_mates (
+    league_id   TEXT NOT NULL,
+    owner       TEXT NOT NULL,      -- SHA-256 hex of the profile key (the league's owner)
+    team_id     TEXT NOT NULL,      -- the provider's team id
+    name        TEXT NOT NULL,
+    manager     TEXT,               -- the team's manager, as the provider names them
+    roster      TEXT NOT NULL,      -- JSON [player id]
+    waiver      INTEGER,            -- waiver position, 1 = first claim; NULL = none (FAAB)
+    mine        INTEGER NOT NULL,   -- 1 for the profile's own team
+    PRIMARY KEY (league_id, team_id)
+);
+CREATE INDEX IF NOT EXISTS league_mates_by_owner ON league_mates (owner, league_id);
 -- Players flagged on a profile: waiver targets to keep an eye on (see app/api/flags.py).
 CREATE TABLE IF NOT EXISTS flags (
     owner       TEXT NOT NULL,      -- SHA-256 hex of the profile key
@@ -107,14 +123,26 @@ def _settings(text: str | None) -> LeagueSettings:
         return LeagueSettings()
 
 
+def _imported(text: str | None) -> LeagueImport | None:
+    """Where a league was imported from. One that no longer reads (the model got stricter)
+    reads as never imported: the league itself is still there, and importing again fixes it."""
+    if not text:
+        return None
+    try:
+        return LeagueImport.model_validate_json(text)
+    except ValidationError:
+        return None
+
+
 def _league(row) -> League:
-    league_id, name, slots, roster, created, updated, settings, version = row
+    league_id, name, slots, roster, created, updated, settings, imported, version = row
     return League(id=league_id, name=name, slots=json.loads(slots), roster=json.loads(roster),
-                  settings=_settings(settings), created=_iso(created), updated=_iso(updated), version=version)
+                  settings=_settings(settings), imported=_imported(imported), created=_iso(created),
+                  updated=_iso(updated), version=version)
 
 
 # `version` stays last: `update` reads it as the row's final column.
-COLUMNS = "id, name, slots, roster, created_at, updated_at, settings, version"
+COLUMNS = "id, name, slots, roster, created_at, updated_at, settings, imported, version"
 SEARCH_COLUMNS = "id, name, filters, players, created_at, updated_at"
 
 
@@ -159,6 +187,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     add_version_column(conn)
     _add_column(conn, "ALTER TABLE flags ADD COLUMN note TEXT")
     _add_column(conn, "ALTER TABLE leagues ADD COLUMN settings TEXT")
+    _add_column(conn, "ALTER TABLE leagues ADD COLUMN imported TEXT")
 
 
 class LeagueStore:
@@ -263,8 +292,52 @@ class LeagueStore:
         return _league(row) if row else None
 
     def delete(self, owner: str, league_id: str) -> bool:
-        return self._run(lambda conn: conn.execute(
-            "DELETE FROM leagues WHERE owner = ? AND id = ?", (owner, league_id)).rowcount) > 0
+        def work(conn):
+            conn.execute("DELETE FROM league_mates WHERE owner = ? AND league_id = ?", (owner, league_id))
+            return conn.execute("DELETE FROM leagues WHERE owner = ? AND id = ?", (owner, league_id)).rowcount
+
+        return self._run(work) > 0
+
+    # ---------- Imported leagues ----------
+
+    def import_league(self, owner: str, league_id: str, name: str, slots: dict[str, int], roster: list[str],
+                      settings: LeagueSettings, imported: LeagueImport, mates: list[LeagueMate],
+                      expected_version: int | None = None) -> League | None:
+        """Saves an import: the league's name, lineup spots, roster, settings, and where it came
+        from, and every team's roster in place of the last import's. One transaction, with the
+        same version check (and `LeagueConflict`) as `update`; None if the league isn't on the
+        profile."""
+
+        def work(conn):
+            current = conn.execute(
+                f"SELECT {COLUMNS} FROM leagues WHERE owner = ? AND id = ?", (owner, league_id)).fetchone()  # noqa: S608 - COLUMNS is a constant
+            if current is None:
+                return None
+            if expected_version is not None and current[-1] != expected_version:
+                raise LeagueConflict(_league(current))
+            conn.execute(
+                "UPDATE leagues SET name = ?, slots = ?, roster = ?, settings = ?, imported = ?, "
+                "updated_at = ?, version = version + 1 WHERE owner = ? AND id = ?",
+                (name, json.dumps(slots), json.dumps(roster), settings.model_dump_json(),
+                 imported.model_dump_json(), time.time(), owner, league_id))
+            conn.execute("DELETE FROM league_mates WHERE owner = ? AND league_id = ?", (owner, league_id))
+            conn.executemany(
+                "INSERT INTO league_mates (league_id, owner, team_id, name, manager, roster, waiver, mine) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [(league_id, owner, m.id, m.name, m.owner, json.dumps(m.roster), m.waiver_position, int(m.mine))
+                 for m in mates])
+            return conn.execute(f"SELECT {COLUMNS} FROM leagues WHERE id = ?", (league_id,)).fetchone()  # noqa: S608 - COLUMNS is a constant
+
+        row = self._run(work)
+        return _league(row) if row else None
+
+    def list_mates(self, owner: str, league_id: str) -> list[LeagueMate]:
+        """Every team saved by the league's last import, yours first, then by waiver order."""
+        rows = self._run(lambda conn: conn.execute(
+            "SELECT team_id, name, manager, roster, waiver, mine FROM league_mates WHERE owner = ? AND league_id = ? "
+            "ORDER BY mine DESC, waiver IS NULL, waiver, name", (owner, league_id)).fetchall())
+        return [LeagueMate(id=team_id, name=name, owner=manager, roster=json.loads(roster), waiver_position=waiver,
+                           mine=bool(mine)) for team_id, name, manager, roster, waiver, mine in rows]
 
     # ---------- Flagged players ----------
 
