@@ -482,10 +482,11 @@ Breakdowns are computed once per season and rebuilt when the database changes.
 **Best defenses this week.** `GET /defenses/week?week=` (default: the current week) ranks every
 defense for one week the way Start/sit scores them: the providers' projection blended with the
 DST matchup model, with the same floor, ceiling, and `reasons`. `defenses` holds the teams still
-to play, best first; `played` holds teams whose game is already final (with actual points), and
-`on_bye` the teams off that week. The top of `/defense/` lists the best eight (Show all for the
+to play, best first; `played` holds teams whose game is already final (`actual_points`, null until the score is
+collected), and `on_bye` the teams off that week. The top of `/defense/` lists the best eight (Show all for the
 rest), with a week picker, a Flag toggle, and an "On your team" marker for defenses on any of
-your leagues' rosters. Errors: `422 invalid_week`.
+your leagues' rosters. Errors: `422 invalid_week` (outside the synced weeks), `422 invalid_request`
+(not a week from 1 to 18).
 
 ### Leagues, your team, and lineup
 

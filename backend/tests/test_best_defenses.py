@@ -78,3 +78,9 @@ def test_defaults_to_the_current_week_and_checks_the_range():
 def test_sample_data_still_answers():
     body = client.get("/defenses/week").json()
     assert [pw["player"]["id"] for pw in body["defenses"]] == ["dst1"]
+
+
+def test_a_final_without_a_score_yet_has_no_actual_points():
+    use()
+    played = client.get("/defenses/week", params={"week": WEEK}).json()["played"]
+    assert played and all(pw["actual_points"] is None for pw in played)

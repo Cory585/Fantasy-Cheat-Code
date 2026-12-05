@@ -124,5 +124,46 @@ def test_best_defenses_marks_your_team(page, week_defenses):
     }""")
     page.goto("/defense/")
     mia = page.locator("#df-week-list .df-week-row", has_text="MIA D/ST")
+    expect(mia.locator(".chip")).to_be_visible()
     expect(mia.locator(".chip")).to_have_text("On your team")
-    expect(page.locator("#df-week-list .df-week-row", has_text="BUF D/ST").locator(".chip")).to_have_count(0)
+    expect(page.locator("#df-week-list .df-week-row", has_text="BUF D/ST").locator(".chip")).to_be_hidden()
+
+
+def test_week_picker_more_and_retry(page, defenses):
+    from app.api.dependencies import get_matchups, get_player_repository
+    from app.data.repository import InMemoryPlayerRepository
+    from app.models.player import Player, Position
+    from app.services.matchups import Game, MatchupData
+
+    teams = [f"T{i:02d}" for i in range(10)]
+    players = [Player(id=t, name=f"{t} D/ST", position=Position.DST, team=t, ros_projection=50.0,
+                      weekly_projections={w: {"sleeper": 5.0 + i, "espn": 5.0 + i} for w in (7, 8)})
+               for i, t in enumerate(teams)]
+    schedule = {t: {w: Game(w, teams[(i + 1) % 10], i % 2 == 0, played=False) for w in (7, 8)}
+                for i, t in enumerate(teams)}
+    data = MatchupData(season=2025, schedule=schedule)
+    app.dependency_overrides[get_matchups] = lambda: (data, {"season": 2025, "weeks": [7, 8]})
+    app.dependency_overrides[get_player_repository] = lambda: InMemoryPlayerRepository(players)
+
+    page.goto("/defense/")
+    rows = page.locator("#df-week-list .df-week-row")
+    expect(rows).to_have_count(8)
+    expect(page.locator("#df-week-status")).to_have_text("Week 7: 10 defenses still to play, T09 D/ST ranked first.")
+    page.click("#df-week-more")
+    expect(rows).to_have_count(10)
+    expect(page.locator("#df-week-more")).to_have_text("Show fewer")
+    # Teams without defense stats can't open a breakdown, so their names aren't buttons.
+    expect(page.locator("#df-week-list button.df-week-team")).to_have_count(0)
+
+    # A failed week puts the picker back on the week shown, and Try again loads it.
+    page.route("**/defenses/week?week=8", lambda route: route.fulfill(
+        status=500, content_type="application/json",
+        body='{"detail": "Something went wrong on the server. Try again in a moment.", "code": "internal_error"}'))
+    page.select_option("#df-week-select", "8")
+    expect(page.locator("#df-week-error")).to_contain_text("Something went wrong")
+    expect(page.locator("#df-week-select")).to_have_value("7")
+    page.unroute("**/defenses/week?week=8")
+    page.locator("#df-week-error").get_by_role("button", name="Try again").click()
+    expect(page.locator("#df-week-select")).to_have_value("8")
+    expect(page.locator("#df-week-error")).to_be_hidden()
+    expect(page.locator("#df-week-status")).to_contain_text("Week 8:")
