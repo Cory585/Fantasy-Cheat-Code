@@ -23,7 +23,7 @@ const SHELL = [
   "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png",
 ];
 // Public GET endpoints whose last answer is worth showing offline.
-const PUBLIC_DATA = ["/players", "/tags", "/tiers", "/injuries", "/meta", "/defenses"];
+const PUBLIC_DATA = ["/players", "/tags", "/tiers", "/injuries", "/meta", "/defenses", "/defenses/week"];
 // Never saved: profile data and live connections.
 const PRIVATE = ["/leagues", "/flags", "/searches", "/draft/live", "/start-sit/lineup"];
 
