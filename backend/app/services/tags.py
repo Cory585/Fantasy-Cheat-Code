@@ -20,8 +20,12 @@ from dataclasses import dataclass, field
 from statistics import mean, pstdev
 
 from app.models.player import Player, PlayerOutlook, Position
+from app.models.playoffs import PlayoffSchedule
 from app.models.tags import PlayerTag, TagCategory, TagDefinition, TagIndex, TagSummary
 from app.models.trade import ScoringFormat
+from app.services.playoffs import playoff_tag
+
+Playoffs = dict[Position, dict[str, PlayoffSchedule]]
 
 QB, RB, WR, TE, K, DST = (Position.QB, Position.RB, Position.WR, Position.TE, Position.K, Position.DST)
 SKILL = [RB, WR, TE]
@@ -107,6 +111,10 @@ CATALOG: list[TagDefinition] = [
     _tag("on_bye", "On bye this week", STATUS, EVERYONE, "His team doesn't play this week."),
     _tag("easy_schedule", "Easy schedule ahead", STATUS, EVERYONE, "One of the 5 easiest remaining schedules at his position."),
     _tag("tough_schedule", "Tough schedule ahead", STATUS, EVERYONE, "One of the 5 hardest remaining schedules at his position."),
+    _tag("easy_playoffs", "Easy playoff schedule", STATUS, EVERYONE,
+         "One of the 5 easiest schedules at his position in the fantasy playoffs (weeks 15-17), with no bye."),
+    _tag("tough_playoffs", "Tough playoff schedule", STATUS, EVERYONE,
+         "One of the 5 hardest schedules at his position in the fantasy playoffs (weeks 15-17)."),
 ]
 BY_KEY = {tag.key: tag for tag in CATALOG}
 ORDER = {tag.key: i for i, tag in enumerate(CATALOG)}
@@ -430,8 +438,10 @@ def player_stat_tags(position: Position, line: SeasonLine) -> list[PlayerTag]:
     return tags
 
 
-def status_tags(player: Player, outlook: PlayerOutlook | None, current_week: int | None) -> list[PlayerTag]:
-    """Tags that come from the player pool itself, not the season's stats."""
+def status_tags(player: Player, outlook: PlayerOutlook | None, current_week: int | None,
+                playoffs: Playoffs | None = None) -> list[PlayerTag]:
+    """Tags that come from the player pool and schedule, not the season's stats. `playoffs` is
+    every team's playoff schedule by position (see app/services/playoffs.py)."""
     tags = []
     status = (player.injury_status or "").upper()
     if status in INJURY_STATUSES and player.position != DST:
@@ -444,24 +454,29 @@ def status_tags(player: Player, outlook: PlayerOutlook | None, current_week: int
         elif outlook.sos_rank > outlook.sos_teams - 5:
             hardest = outlook.sos_teams - outlook.sos_rank + 1
             tags.append(PlayerTag(key="tough_schedule", detail=f"#{hardest} hardest of {outlook.sos_teams}"))
+    if playoffs:
+        schedule = playoffs.get(player.position, {}).get(player.team)
+        playoff = playoff_tag(schedule) if schedule and (not current_week or current_week <= schedule.weeks[1]) else None
+        if playoff:
+            tags.append(PlayerTag(key=playoff[0], detail=playoff[1]))
     return tags
 
 
 def player_tags(player: Player, stat_tags: dict[str, list[PlayerTag]], outlook: PlayerOutlook | None,
-                current_week: int | None) -> list[PlayerTag]:
+                current_week: int | None, playoffs: Playoffs | None = None) -> list[PlayerTag]:
     """One player's tags, stat-based plus status, in catalog order (as /tags lists them)."""
     found = [t for t in stat_tags.get(player.id, []) if player.position in BY_KEY[t.key].positions]
-    found += status_tags(player, outlook, current_week)
+    found += status_tags(player, outlook, current_week, playoffs)
     return sorted(found, key=lambda t: ORDER[t.key])
 
 
 def tag_index(players: list[Player], stat_tags: dict[str, list[PlayerTag]], outlooks: dict[str, PlayerOutlook],
-              current_week: int | None, season: int | None) -> TagIndex:
+              current_week: int | None, season: int | None, playoffs: Playoffs | None = None) -> TagIndex:
     """Every player's tags (stat-based plus status), and the catalog with how many have each."""
     by_player: dict[str, list[PlayerTag]] = {}
     counts: dict[str, int] = defaultdict(int)
     for player in players:
-        found = player_tags(player, stat_tags, outlooks.get(player.id), current_week)
+        found = player_tags(player, stat_tags, outlooks.get(player.id), current_week, playoffs)
         if not found:
             continue
         by_player[player.id] = found
