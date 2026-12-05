@@ -21,6 +21,8 @@
     dropBody: $("waiver-drop-body"),
     list: $("waiver-list"),
     note: $("pickups-note"),
+    heading: $("pickups-heading"),
+    dropHeading: $("drop-heading"),
   };
   const HORIZONS = ["ros", "week"];
   const POSITIONS = ["QB", "RB", "WR", "TE", "K", "DST"];
@@ -120,12 +122,15 @@
     if (candidate.opening) text.append(el("span", "chip chip-easy waiver-opening", `Opening: ${candidate.opening} out`));
     text.append(reasonList(candidate.reasons), Flags.noteLine(p));
 
+    // The list is ranked by score (points over a replacement-level player at the position, plus
+    // role bonuses), so that's the big number; the projection itself is underneath.
     const side = el("div", "flagged-side waiver-side");
-    const score = el("span", "waiver-score", fmt(candidate.projection));
+    const score = el("span", "waiver-score", `${candidate.score >= 0 ? "+" : "−"}${fmt(Math.abs(candidate.score))}`);
+    score.title = "Points over a replacement-level player at his position, plus bonuses for a growing role";
+    score.append(el("span", "waiver-unit", " vs replacement"));
     const unit = state.report.horizon === "week" ? "pts this week" : "pts rest of season";
-    score.append(el("span", "waiver-unit", ` ${unit}`));
-    side.append(score);
-    if (candidate.bonus > 0) side.append(el("span", "waiver-bonus", `+${fmt(candidate.bonus)} for role`));
+    side.append(score, el("span", "waiver-unit waiver-projection", `${fmt(candidate.projection)} ${unit}`));
+    if (candidate.bonus > 0) side.append(el("span", "waiver-bonus", `incl. +${fmt(candidate.bonus)} for role`));
     side.append(Flags.button(p, { compact: true }));
     item.append(text, side);
     return item;
@@ -142,13 +147,23 @@
     const name = el("a", "ss-chip-name", drop.player.name);
     name.href = profileUrl(drop.player.id);
     line.append(name, el("span", "player-meta", ` ${drop.player.position}, ${drop.player.team}`));
-    $("drop-heading").textContent = state.league ? `Drop to make room in ${state.league.name}` : "Drop to make room";
+    // Named from the report, not the picker, which may already show the next league loading.
+    const league = state.leagues.find((l) => l.id === state.report.league_id);
+    els.dropHeading.textContent = league ? `Drop to make room in ${league.name}` : "Drop to make room";
     els.dropBody.replaceChildren(line, el("p", "section-note", drop.reason));
   }
 
   function shown() {
     const all = state.report?.candidates || [];
     return state.show === "flagged" ? all.filter((c) => Flags.has(c.player.id)) : all;
+  }
+
+  // Redrawing the list drops focus from a row's link or Flag button (unflagging in the Flagged
+  // view removes the row): move it to the list's heading instead, as the Flagged page does.
+  function redraw() {
+    const hadFocus = els.list.contains(document.activeElement);
+    render();
+    if (hadFocus && !els.list.contains(document.activeElement)) els.heading.focus();
   }
 
   function render() {
@@ -168,7 +183,9 @@
       els.list.replaceChildren(el("li", "roster-empty", text));
     }
     const report = state.report;
-    const excluded = report.excluded
+    const excluded = state.leaguesFailed
+      ? "Your leagues couldn't be loaded, so rostered players aren't left out. Reload to try again."
+      : report.excluded
       ? `${plural(report.excluded, "rostered player")} from your leagues left out.`
       : "None of your leagues has a roster yet, so nobody is left out. Add your team on My team.";
     els.note.textContent = [excluded, ...report.warnings].join(" ");
@@ -190,6 +207,8 @@
     } catch (error) {
       if (id !== requestId) return;
       els.list.removeAttribute("aria-busy");
+      state.report = null; // so a filter click can't bring back the old list over the error
+      els.drop.hidden = true;
       els.list.replaceChildren(errorBlock(error, load, { tag: "li" }));
       els.status.textContent = "";
       return;
@@ -197,7 +216,7 @@
     if (id !== requestId) return;
     els.list.removeAttribute("aria-busy");
     state.report = report;
-    render();
+    redraw();
   }
 
   async function loadLeagues() {
@@ -207,7 +226,11 @@
       state.league = leagues.length ? Store.activeLeague(leagues) : null;
       state.leaguesFailed = false;
     } catch {
+      // Without the leagues, nobody can be left out as rostered and there's no drop: say so,
+      // and don't keep asking for a league that may have been removed since.
       state.leaguesFailed = true;
+      state.leagues = [];
+      state.league = null;
     }
     renderLeaguePicker();
   }
@@ -241,7 +264,7 @@
     pick(els.show, "show", (value) => {
       state.show = value;
       writeUrl();
-      render();
+      redraw();
     });
     els.teams.addEventListener("change", () => {
       state.teams = Number(els.teams.value);
@@ -250,7 +273,7 @@
     $("waiver-setup").addEventListener("submit", (event) => event.preventDefault());
     Flags.onChange(() => {
       state.flagsFailed = false;
-      if (state.show === "flagged") render();
+      if (state.show === "flagged") redraw();
     });
     // Another tab changed the leagues: rosters (who's available) and the drop may have changed.
     Store.onChange(async () => {
