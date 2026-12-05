@@ -624,6 +624,40 @@ to 18). The Defenses page falls back to the default weeks if its league's are re
 wait more than a moment for the leagues before loading a breakdown. A league whose stored settings
 no longer pass the rules reads as the defaults.
 
+## Waiver wire
+
+`GET /waivers` (and the page at `/waivers/`) ranks pickups for a profile (`X-Profile-Key`):
+players on none of its leagues' rosters, from `app/services/waivers.py`.
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `horizon` | `ros` | `ros` (rest of season) or `week` (the current week) |
+| `position` | every position | `QB`, `RB`, `WR`, `TE`, `K`, or `DST` |
+| `league` | none | One of the profile's leagues: its lineup spots set replacement levels, and its roster gives the `drop` |
+| `teams` | 12 | 4 to 20, for replacement levels |
+| `limit` | 50 | 1 to 50 |
+
+**Pickup score.** Rest of season: projected points (schedule- and form-adjusted, as in trade
+values) minus a replacement-level player at the position, not floored at 0, since most of the
+wire sits below that line and the order there still matters. This week: start/sit's expected
+points (injuries, byes, matchup, and the K/DST models count; players on bye or whose game is over
+are left out). Then bonuses, in points per game, for signs of a growing role that projections
+are slow to catch (`BONUSES`): an **opening** (a teammate at the same position who outscored the
+player this season is Out or on IR on the latest injury report) 2.0, **Snaps rising** 1.5,
+**Trending adds** 1.0, and a **Hot streak** 0.75. Rest of season, a bonus counts for up to 4 of
+the games left; for the week, once. Each candidate has `reasons` (projection, opening, tags,
+schedule, injury), each marked `plus`, `minus`, or `neutral`. Only the best 200 unrostered
+players by projection are scored.
+
+**Drop.** With `league`: the bench player (not in the best lineup by rest-of-season projection)
+with the least rest-of-season value whose loss still leaves as full a lineup in every remaining
+week (byes and Out/IR players sit out), so a backup who covers a bye is kept. `null` when every
+bench player is needed, or there's no bench.
+
+The page filters by horizon, position, league size, and league, and to flagged players (a view
+of the same list); filters are kept in the link. Errors: `401 profile_key_required`,
+`404 league_not_found`, `422 invalid_request`, `503 leagues_unavailable`.
+
 ## Injury report
 
 `GET /injuries?week=10` lists fantasy players on a week's injury report (the latest by default),

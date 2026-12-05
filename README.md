@@ -8,6 +8,7 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Player finder | `/finder/` | Finds players by tag: slot or outside receiver, deep threat, high target share, red-zone target, workhorse or goal-line back, hot streak, rookie, and more. Searches can be saved on your profile, with how many players are new since |
 | Flagged players | `/flagged/` | Keeps a list of waiver targets (flag them here, in the finder, or on a player's page) with a private note on each, narrowed by the finder's tags or a name/note filter and sorted by how many chosen tags each fits |
 | Injury report | `/injuries/` | This week's injury report with players new to it first, by team, position, week, your lineup, or your flagged players |
+| Waiver wire | `/waivers/` | The best players on none of your rosters, ranked by value over replacement plus openings and rising roles, with who to drop |
 | Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues; shows each game's weather, dome, and Vegas total, and the week's shootouts and worst weather |
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
 | Defense breakdown | `/defense/` | The best defenses to start this week, then ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
@@ -167,6 +168,7 @@ says its stats aren't available yet.
 | `GET /players/compare?ids=…&ids=…` | Two to four players side by side |
 | `GET /tags`, `GET /tags?player={id}` | Player tags (slot receiver, workhorse back, hot streak, ...) with what earns each and who has them |
 | `GET /injuries?week=10` | The week's injury report for fantasy players (latest by default), new injuries first |
+| `GET /waivers?horizon=ros&league=<id>` | Waiver pickups for a profile (`X-Profile-Key`), with reasons and a drop from the league |
 | `POST /trades/analyze` | Trade values for both sides (FLEX and SUPERFLEX spots count) |
 | `GET /start-sit?player=7564&player=6794&week=11` | Who to start, with confidence and reasons |
 | `GET /start-sit/environment?week=11` | The week's games by Vegas total and by weather (wind, rain, snow) |
