@@ -77,8 +77,9 @@
       </div>
       <details class="import-unmatched" id="import-unmatched" hidden>
         <summary id="import-unmatched-summary"></summary>
-        <p class="section-note">These players are on your team at the provider but not in this site's player pool,
-          so they aren't on the roster here. Add them yourself once they show up.</p>
+        <p class="section-note">These players are on your team at the provider but not on the roster here: they
+          aren't in this site's player pool yet (add them yourself once they show up), or the roster already holds
+          40 players.</p>
         <ul class="import-unmatched-list" id="import-unmatched-list"></ul>
       </details>
       <form class="import-form" id="import-form" novalidate>
@@ -92,6 +93,11 @@
               <option value="espn">ESPN</option>
             </select>
           </label>
+          <label class="team-field import-season-field">
+            <span>Season</span>
+            <input id="import-season" class="team-name-input" type="number" inputmode="numeric" min="2018" max="2100"
+              placeholder="This one" autocomplete="off" aria-describedby="import-season-help">
+          </label>
           <label class="team-field import-league-field">
             <span>League ID</span>
             <input id="import-league" class="team-name-input" inputmode="numeric" pattern="[0-9]{1,20}" maxlength="20"
@@ -100,7 +106,9 @@
           <button type="submit" class="btn btn-cta" id="import-find">Find teams</button>
         </div>
         <p class="section-note" id="import-league-help">The number in your league's address: after
-          <code>/leagues/</code> on Sleeper, after <code>leagueId=</code> on ESPN.</p>
+          <code>/leagues/</code> on Sleeper, after <code>leagueId=</code> on ESPN.
+          <span id="import-season-help">Leave the season empty for the current one; Sleeper's league IDs already
+          name theirs, so it's used only for ESPN and the username search.</span></p>
         <div class="import-fields" id="import-sleeper-user">
           <label class="team-field import-league-field">
             <span>Or find your Sleeper leagues by username</span>
@@ -118,12 +126,13 @@
           <div class="import-fields">
             <label class="team-field">
               <span>espn_s2</span>
-              <input id="import-s2" class="team-name-input" type="password" autocomplete="off" spellcheck="false">
+              <input id="import-s2" class="team-name-input secret-input" autocomplete="off" spellcheck="false"
+                autocapitalize="off">
             </label>
             <label class="team-field">
               <span>SWID</span>
-              <input id="import-swid" class="team-name-input" type="password" autocomplete="off" spellcheck="false"
-                placeholder="{XXXXXXXX-XXXX-...}">
+              <input id="import-swid" class="team-name-input secret-input" autocomplete="off" spellcheck="false"
+                autocapitalize="off" placeholder="{XXXXXXXX-XXXX-...}">
             </label>
           </div>
         </details>

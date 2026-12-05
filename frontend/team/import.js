@@ -11,8 +11,9 @@
 //   loaded()          the leagues have loaded (nothing can be imported before)
 //   profile()         the profile key the leagues were loaded under
 //   ensureLeague()    saves pending edits and resolves to the league's id, making one if needed
-//   onImported(result, message)  show the imported league ({league, unmatched, mates})
-//   onConflict(league)           the league was saved elsewhere since it loaded: show that copy
+//   onImported(result)  show the imported league ({league, unmatched, mates})
+//   onConflict(league)  the league was saved elsewhere since it loaded: show that copy
+//   setImporting(on)    an import is (or is no longer) replacing the league: hold edits
 
 window.TeamImport = (() => {
   const { el } = window.PlayerUI;
@@ -27,6 +28,7 @@ window.TeamImport = (() => {
       form: $("import-form"),
       provider: $("import-provider"),
       league: $("import-league"),
+      season: $("import-season"),
       find: $("import-find"),
       userRow: $("import-sleeper-user"),
       username: $("import-username"),
@@ -59,7 +61,9 @@ window.TeamImport = (() => {
     function setBusy(value) {
       busy = value;
       const off = busy || !hooks.loaded();
-      for (const button of [els.find, els.lookup, els.run, els.sync]) button.disabled = off;
+      for (const button of [els.find, els.lookup, els.run, els.sync, ...els.leagues.querySelectorAll("button")]) {
+        button.disabled = off;
+      }
       els.form.setAttribute("aria-busy", String(busy));
     }
 
@@ -70,6 +74,12 @@ window.TeamImport = (() => {
       if (!espn_s2 && !swid) return {};
       if (!espn_s2 || !swid) return undefined;
       return { espn_s2, swid };
+    }
+
+    // The season typed in, or undefined for the current one.
+    function season() {
+      const year = Number(els.season.value);
+      return Number.isInteger(year) && year >= 2018 && year <= 2100 ? year : undefined;
     }
 
     function forgetCookies() {
@@ -108,15 +118,24 @@ window.TeamImport = (() => {
     function failed(error) {
       status(error.message, true);
       if (error.code === "espn_private_league") {
+        els.provider.value = "espn"; // "Sync again" may have read ESPN with Sleeper picked here
+        renderProvider();
         els.private.open = true;
         els.s2.focus();
       }
     }
 
+    // Hiding the element that has focus drops it to the page: move it somewhere useful first.
+    function keepFocus(container, fallback) {
+      if (container.contains(document.activeElement)) fallback.focus();
+    }
+
     // ---------- Finding the league and your team ----------
 
     async function find() {
-      const source = sourceFrom(els.provider.value, els.league.value.trim());
+      if (busy || !hooks.loaded()) return;
+      const extra = els.provider.value === "espn" && season() ? { season: season() } : {};
+      const source = sourceFrom(els.provider.value, els.league.value.trim(), extra);
       if (!source) return;
       setBusy(true);
       status(`Reading the league from ${PROVIDERS[source.provider]}…`);
@@ -124,6 +143,7 @@ window.TeamImport = (() => {
         preview = await Store.imports.preview(source);
       } catch (error) {
         preview = null;
+        keepFocus(els.choose, els.league);
         els.choose.hidden = true;
         failed(error);
         return;
@@ -149,7 +169,8 @@ window.TeamImport = (() => {
       }));
       // Importing the same league again: start on the team imported last time.
       const last = current?.imported;
-      if (last && last.provider === preview.provider && last.league_id === preview.league_id) {
+      if (last && last.provider === preview.provider && last.league_id === preview.league_id
+        && preview.teams.some((team) => team.id === last.team_id)) {
         els.team.value = last.team_id;
       }
     }
@@ -165,7 +186,7 @@ window.TeamImport = (() => {
       status("Looking up your Sleeper leagues…");
       let result;
       try {
-        result = await Store.imports.sleeperLeagues(username);
+        result = await Store.imports.sleeperLeagues(username, season());
       } catch (error) {
         els.leagues.replaceChildren();
         failed(error);
@@ -183,7 +204,9 @@ window.TeamImport = (() => {
         const button = el("button", "btn btn-quiet btn-small", league.teams ? `${league.name}, ${league.teams} teams` : league.name);
         button.type = "button";
         button.dataset.league = league.league_id;
+        button.disabled = busy;
         button.addEventListener("click", () => {
+          if (busy) return;
           els.league.value = league.league_id;
           find();
         });
@@ -201,20 +224,27 @@ window.TeamImport = (() => {
     async function importTeam(source, verb) {
       setBusy(true);
       status(`${verb} from ${PROVIDERS[source.provider]}…`);
+      let importing = false;
+      let done = false;
       try {
         const id = await hooks.ensureLeague();
+        hooks.setImporting(true);
+        importing = true;
         const result = await Store.imports.run(id, source, { key: hooks.profile() });
         forgetCookies();
         const players = result.league.roster.length;
         const missed = result.unmatched.length;
         const message = `${verb === "Syncing" ? "Synced" : "Imported"} ${result.league.imported.team_name}: `
           + `${players === 1 ? "1 player" : `${players} players`}`
-          + (missed ? `, ${missed} not in this site's player pool (listed below).` : ".");
+          + (missed ? `, ${missed} left off (listed below).` : ".");
         preview = null;
+        hooks.setImporting(false);
+        importing = false;
+        hooks.onImported(result);
         els.choose.hidden = true;
         els.leagues.replaceChildren();
-        hooks.onImported(result, message);
         status(message);
+        done = true;
       } catch (error) {
         if (error.conflict) {
           await hooks.onConflict(error.league);
@@ -224,12 +254,20 @@ window.TeamImport = (() => {
         }
         failed(error);
       } finally {
+        if (importing) hooks.setImporting(false);
         setBusy(false);
       }
+      // "Sync again" is showing (and enabled) now; the button that had focus is hidden.
+      if (done) els.sync.focus();
     }
 
     function runImport() {
-      if (!preview) return;
+      if (!preview || busy) return;
+      if (!els.team.value) {
+        status("Pick your team.", true);
+        els.team.focus();
+        return;
+      }
       const extra = { team_id: els.team.value };
       if (preview.provider === "espn") extra.season = preview.season;
       const source = sourceFrom(preview.provider, preview.league_id, extra);
@@ -239,8 +277,10 @@ window.TeamImport = (() => {
     function sync() {
       const last = current?.imported;
       if (!last) return;
+      if (busy) return;
       const extra = { team_id: last.team_id };
-      if (last.provider === "espn") extra.season = last.season;
+      // ESPN keeps a league's id from season to season: a season typed in moves it to that one.
+      if (last.provider === "espn") extra.season = season() || last.season;
       const source = sourceFrom(last.provider, last.league_id, extra);
       if (source) importTeam(source, "Syncing");
     }
@@ -265,17 +305,19 @@ window.TeamImport = (() => {
       const unmatched = last?.unmatched || [];
       els.unmatched.hidden = !unmatched.length;
       els.unmatchedSummary.textContent = unmatched.length === 1
-        ? "1 player wasn't matched" : `${unmatched.length} players weren't matched`;
+        ? "1 player was left off" : `${unmatched.length} players were left off`;
       els.unmatchedList.replaceChildren(...unmatched.map((p) => {
         const name = p.name || `${PROVIDERS[last.provider]} player ${p.provider_id}`;
         const meta = [p.position, p.team].filter(Boolean).join(", ");
-        return el("li", null, meta ? `${name} (${meta})` : name);
+        const why = p.reason === "roster_full" ? ", past the 40-player limit" : "";
+        return el("li", null, meta || why ? `${name} (${[meta, why.slice(2)].filter(Boolean).join("; ")})` : name);
       }));
       if (changed) {
         // Another league: start its form from where it was imported, if it was.
         preview = null;
         els.choose.hidden = true;
         els.leagues.replaceChildren();
+        forgetCookies(); // they belong to the last league's import
         if (last) {
           els.provider.value = last.provider;
           els.league.value = last.league_id;

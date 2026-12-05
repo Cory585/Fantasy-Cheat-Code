@@ -273,10 +273,15 @@ window.LeagueStore = (() => {
   // Rejects with `error.conflict` (and the server's copy in `error.league`) if the league was
   // saved somewhere else since this page loaded it.
   function save(id, league, options = {}) {
+    return queue(id, () => send(id, league, options));
+  }
+
+  // Runs `task` (a save or an import of league `id`) after the league's earlier ones settle.
+  function queue(id, task) {
     const earlier = inFlight.get(id);
     // With nothing in flight, send right away (synchronously, so a save made as the page
     // closes goes out before it does); otherwise once the earlier save has settled.
-    const run = earlier ? earlier.then(() => send(id, league, options)) : send(id, league, options);
+    const run = earlier ? earlier.then(task) : task();
     const settled = run.catch(() => {});
     inFlight.set(id, settled);
     settled.then(() => {
@@ -435,18 +440,22 @@ window.LeagueStore = (() => {
   // go to the server for that one request and aren't kept, there or here.
   const imports = {
     // A Sleeper user's leagues this season: {leagues: [{league_id, name, season, teams}]}.
-    sleeperLeagues: (username) => call("POST", "/leagues/import/sleeper-leagues", { username }),
+    // `season` (optional) defaults to the current one.
+    sleeperLeagues: (username, season) =>
+      call("POST", "/leagues/import/sleeper-leagues", season ? { username, season } : { username }),
     // The league's settings and teams, to pick yours from. Saves nothing.
     preview: (source) => call("POST", "/leagues/import/preview", source),
     // Imports your team (`source.team_id`) into league `id`, checked against the version this
-    // page last saw like a save. Resolves to {league, unmatched, mates}; a 409 rejects with
-    // `error.conflict`, as `save` does.
-    async run(id, source, options = {}) {
-      const result = await call("POST", `/leagues/${encodeURIComponent(id)}/import`, source,
-        { ...options, headers: ifMatch(id) });
-      remember(result.league);
-      announce();
-      return result;
+    // page last saw like a save, and queued behind the league's saves. Resolves to {league,
+    // unmatched, mates}; a 409 rejects with `error.conflict`, as `save` does.
+    run(id, source, options = {}) {
+      return queue(id, async () => {
+        const result = await call("POST", `/leagues/${encodeURIComponent(id)}/import`, source,
+          { ...options, headers: ifMatch(id) });
+        remember(result.league);
+        announce();
+        return result;
+      });
     },
     // Every team in the league as last imported: {league_id, synced, teams: [{id, name, roster, mine, ...}]}.
     mates: (id) => call("GET", `/leagues/${encodeURIComponent(id)}/mates`),

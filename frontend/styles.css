@@ -3809,6 +3809,9 @@ a.tag-pill:hover { border-color: var(--tag); }
 .import-fields[hidden] { display: none; }
 .import-fields .team-field { flex: 0 1 12rem; min-width: 0; }
 .import-fields .import-league-field { flex: 1 1 16rem; }
+.import-fields .import-season-field { flex: 0 1 7rem; }
+/* ESPN cookies: masked, but plain text fields, so password managers don't offer to save them. */
+.secret-input { -webkit-text-security: disc; }
 .import-fields select { min-height: 2.75rem; }
 .import-synced { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
 .import-synced[hidden] { display: none; }
