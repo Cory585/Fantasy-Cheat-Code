@@ -29,6 +29,8 @@
     body: $("df-table-body"),
     week: $("df-week"),
     weekSelect: $("df-week-select"),
+    weekHeading: $("df-week-heading"),
+    weekStatus: $("df-week-status"),
     weekError: $("df-week-error"),
     weekList: $("df-week-list"),
     weekMore: $("df-week-more"),
@@ -357,26 +359,40 @@
     }
   }
 
+  // The team's breakdown can open only when the league's defense stats loaded and include it.
+  const hasBreakdown = (team) => Boolean(league?.teams.some((t) => t.team === team));
+
   function weekRow(pw, index) {
     const p = pw.player;
     const item = el("li", "df-week-row");
+    item.dataset.id = p.id;
     item.append(el("span", "df-week-rank", String(index + 1)));
 
     const who = el("div", "df-week-who");
-    const name = el("button", "df-team-link df-week-team", p.name);
-    name.type = "button";
-    name.dataset.team = p.team;
+    let name;
+    if (hasBreakdown(p.team)) {
+      name = el("button", "df-team-link df-week-team", p.name);
+      name.type = "button";
+      name.dataset.team = p.team;
+    } else {
+      name = el("span", "df-week-team", p.name);
+    }
     const opponent = pw.matchup ? `${pw.matchup.home ? "vs" : "at"} ${pw.matchup.opponent}` : "";
     const line = el("span", "df-week-opp", opponent);
-    if (best.rostered.has(p.id)) line.append(" ", el("span", "chip chip-easy", "On your team"));
+    const chip = el("span", "chip chip-easy df-week-yours", "On your team");
+    chip.hidden = !best.rostered.has(p.id);
+    const meta = el("div", "df-week-meta");
+    meta.append(line, chip);
     const nameRow = el("div", "df-week-name");
     nameRow.append(avatar({ name: p.name, team: p.team, position: "DST" }, "sm"), name);
-    who.append(nameRow, line);
+    who.append(nameRow, meta);
 
     const proj = el("div", "df-game-proj");
     proj.append(el("span", "df-game-points", pw.projection.toFixed(1)),
                 el("span", "df-game-rank", `${pw.floor.toFixed(0)}–${pw.ceiling.toFixed(0)} range`));
-    item.append(who, proj, Flags.button(p, { compact: true }));
+    const side = el("div", "df-week-side");
+    side.append(proj, Flags.button(p, { compact: true }));
+    item.append(who, side);
 
     const reasons = pw.reasons.filter((r) => r.kind !== "projection" || r.effect !== "neutral").slice(0, WEEK_REASONS);
     if (reasons.length) {
@@ -400,11 +416,28 @@
     els.weekMore.setAttribute("aria-expanded", String(best.all));
     const extra = [];
     if (data.played.length) {
-      extra.push(`Already final: ${data.played.map((pw) => `${pw.player.team} ${pw.projection.toFixed(0)}`).join(", ")}.`);
+      const scored = (pw) => (pw.actual_points == null ? "no score yet" : `${pw.actual_points.toFixed(0)} pts`);
+      extra.push(`Already final: ${data.played.map((pw) => `${pw.player.team} ${scored(pw)}`).join(", ")}.`);
     }
     if (data.on_bye.length) extra.push(`On bye: ${data.on_bye.join(", ")}.`);
     els.weekExtra.textContent = extra.join(" ");
     els.weekExtra.hidden = !extra.length;
+  }
+
+  // Another tab changed the leagues: update the markers in place, so focus stays put.
+  function markRostered() {
+    for (const row of els.weekList.querySelectorAll(".df-week-row")) {
+      row.querySelector(".df-week-yours").hidden = !best.rostered.has(row.dataset.id);
+    }
+  }
+
+  // A short line for screen readers, instead of reading out the whole list.
+  function announceWeek() {
+    const data = best.data;
+    const top = data.defenses[0];
+    els.weekStatus.textContent = top
+      ? `Week ${data.week}: ${data.defenses.length} defense${data.defenses.length === 1 ? "" : "s"} still to play, ${top.player.name} ranked first.`
+      : `Week ${data.week}: no defenses left to play.`;
   }
 
   async function showWeek(week) {
@@ -428,6 +461,7 @@
     best.data = data;
     els.weekSelect.value = String(data.week);
     renderWeek();
+    announceWeek();
   }
 
   async function startWeek() {
@@ -455,16 +489,18 @@
   });
   els.weekList.addEventListener("click", async (event) => {
     const button = event.target.closest("button[data-team]");
-    if (!button || !league?.teams.some((t) => t.team === button.dataset.team)) return;
+    if (!button || !hasBreakdown(button.dataset.team)) return;
     const team = button.dataset.team;
     const opened = showTeam(team);
     els.team.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     await opened;
-    if (shown === team) els.name.focus({ preventScroll: true });
+    // Move focus to the breakdown it opened, unless the reader has moved on since.
+    const still = document.activeElement === button || document.activeElement === document.body;
+    if (shown === team && still) els.name.focus({ preventScroll: true });
   });
   Store.onChange(async () => {
     await loadRostered();
-    renderWeek();
+    markRostered();
   });
 
   // ---------- start ----------
@@ -487,6 +523,7 @@
     }));
     els.select.disabled = false;
     els.league.hidden = false;
+    renderWeek(); // team names in the week's list can open breakdowns now
     const known = new Set(league.teams.map((t) => t.team));
     const asked = (new URLSearchParams(location.search).get("team") || "").toUpperCase();
     const team = [asked, recalled()].find((t) => t && known.has(t)) || league.teams[0].team;
