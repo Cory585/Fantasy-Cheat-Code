@@ -293,6 +293,7 @@ sharply.
 | `week` | current week | Only with `horizon=week`; must be within the synced weeks |
 | `teams` | 12 | 4 to 20. Sets how deep the list goes, and flex replacement levels |
 | `depth` | scaled to `teams` | 1 to 300 players. Default per team: QB 2.5, RB 5, WR 6, TE 2.5, K 1.5, DST 1.5, FLEX 10 |
+| `playoff_weeks` | none | e.g. `15-17` (1 to 4 weeks within the regular season): adds each player's [playoff schedule](#fantasy-playoff-schedules) as `playoffs` |
 
 Single positions are tiered by projected points (the schedule- and form-adjusted projection
 for the rest of the season, or the week's consensus projection). FLEX is tiered by points over
@@ -462,7 +463,7 @@ with them can't be backtested yet.
 
 ## Defense breakdown
 
-`/defense/` (API: `GET /defenses` and `GET /defenses/{team}?season=`) ranks every defense's
+`/defense/` (API: `GET /defenses`, `GET /defenses/{team}?season=`, and `GET /defenses/week`) ranks every defense's
 position groups and units across the league, from `app/services/defense_breakdown.py`:
 
 - **Position groups**: the line (DE, DT, NT), linebackers (including OLB edge rushers, as
@@ -478,6 +479,15 @@ position groups and units across the league, from `app/services/defense_breakdow
   games** with the DST model's projection, its rank that week, and the reasons.
 
 Breakdowns are computed once per season and rebuilt when the database changes.
+
+**Best defenses this week.** `GET /defenses/week?week=` (default: the current week) ranks every
+defense for one week the way Start/sit scores them: the providers' projection blended with the
+DST matchup model, with the same floor, ceiling, and `reasons`. `defenses` holds the teams still
+to play, best first; `played` holds teams whose game is already final (`actual_points`, null until the score is
+collected), and `on_bye` the teams off that week. The top of `/defense/` lists the best eight (Show all for the
+rest), with a week picker, a Flag toggle, and an "On your team" marker for defenses on any of
+your leagues' rosters. Errors: `422 invalid_week` (outside the synced weeks), `422 invalid_request`
+(not a week from 1 to 18).
 
 ### Leagues, your team, and lineup
 
@@ -495,10 +505,17 @@ moved into a league the first time the profile loads with none.
 | Request | Does |
 |---|---|
 | `GET /leagues` | `{"leagues": [...], "max_leagues": 10}`, oldest first |
-| `POST /leagues` | Adds one: `{"name": "Work league", "slots": {"SUPERFLEX": 1}, "roster": ["4984"]}` (missing spots get the defaults). `201` |
+| `POST /leagues` | Adds one: `{"name": "Work league", "slots": {"SUPERFLEX": 1}, "roster": ["4984"], "settings": {"playoff_weeks": [15, 17]}}` (missing spots and settings get the defaults). `201` |
 | `GET /leagues/{id}` | One league |
-| `PUT /leagues/{id}` | Replaces its name, spots, and roster (same body as `POST`). With `If-Match: "<version>"`, only if nobody has saved it since |
+| `PUT /leagues/{id}` | Replaces its name, spots, and roster (same body as `POST`); `settings` left out stay as they are. With `If-Match: "<version>"`, only if nobody has saved it since |
 | `DELETE /leagues/{id}` | Removes it. `204` |
+
+Each league also has `settings`: `playoff_weeks`, the first and last week of its fantasy
+playoffs (default `[15, 17]`, 1 to 4 weeks within the regular season), set on **My team**;
+`scoring` (`standard`, `half_ppr`, or `ppr`) and `teams` (2 to 32), filled in by an import and
+otherwise `null`. A save that leaves `settings` out keeps them, so an older page can't wipe them;
+one that sends them replaces them all. A database made before
+settings gets the column on first use and reads every league as the defaults.
 
 Each league has a `version` that goes up by one with every save (also sent as the `ETag`
 header). The pages send the version they last saw as `If-Match`; if the league was saved
@@ -514,6 +531,36 @@ couldn't be read or written), `503 leagues_full` (the server holds `MAX_STORED_L
 default 100,000, across all profiles). The 10-league check and the insert share a transaction,
 so simultaneous requests can't slip past the cap. Making and removing leagues is rate limited
 (see below).
+
+**Importing from Sleeper or ESPN** (`app/api/league_import.py`, `app/services/league_import.py`).
+My team's import panel reads a league, lets you pick your team, and imports it into the league
+being edited. Every route needs `X-Profile-Key`:
+
+| Request | Does |
+|---|---|
+| `POST /leagues/import/sleeper-leagues` | A Sleeper user's NFL leagues this season: `{"username": "alex"}` |
+| `POST /leagues/import/preview` | The league's name, our lineup spots, scoring, playoff weeks, and teams to pick from: `{"provider": "sleeper", "league_id": "1048576000000000000"}`. Saves nothing |
+| `POST /leagues/{id}/import` | Imports a team: the preview's body plus `"team_id"`. Replaces the roster, lineup spots, and the settings the provider has; saves every team's roster; names the league after the provider's on its first import. Takes `If-Match` like `PUT`. Returns `{"league", "unmatched", "mates"}` |
+| `GET /leagues/{id}/mates` | Every team as of the last import (`roster` in our ids, `waiver_position`, `mine`), yours first |
+
+Sleeper's league API is public (a league in another sport is `404`). Both take `"season"`
+(default the current one; it only matters for ESPN, whose league ids carry over from season to
+season, and the username search). ESPN's private leagues also need `"espn_s2"` and `"swid"`; they're sent to ESPN for that request only, never
+stored or logged, so syncing a private league again asks for them again. Players are matched by
+id (Sleeper's are ours; a Sleeper defense's id is its team) or `espn_id`, and a defense the ids
+miss by its team. Your players left off, because we don't have them (`reason: "not_in_pool"`) or
+the roster already holds 40 (`"roster_full"`), are returned in `unmatched` and kept on the
+league's `imported` (`provider`, `league_id`, `season`, `team_id`, `team_name`, `league_name`,
+`synced`, `unmatched`), never silently dropped; other teams' rosters keep only the players we
+have. A league whose scoring leaves receptions out is standard. `waiver_position` is `null` in a
+FAAB league (Sleeper's `waiver_type` 2, ESPN's acquisition budget). ESPN playoff weeks follow
+the league's matchup periods, so two-week matchups come out right. Lineup spots map to ours where they fit: two-position
+flexes become FLEX, OP and SUPER_FLEX become SUPERFLEX, and IDP, bench, IR, and taxi spots are
+left out. Teams go in a `league_mates` table, scoped to the profile and removed with the league.
+
+Import errors: `403 espn_private_league`, `404 sleeper_league_not_found` /
+`espn_league_not_found` / `sleeper_user_not_found` / `import_team_not_found` (a `team_id` not in
+the league), `502 sleeper_unavailable` / `espn_unavailable`, and the league errors above.
 
 The start/sit page's **My lineup** mode sends the chosen league's
 roster and spots to `POST /start-sit/lineup`:
@@ -586,6 +633,67 @@ Errors: `401 profile_key_required`, `404 search_not_found`, `409 search_limit` (
 `503 searches_full` (the server holds `MAX_STORED_SEARCHES` across all profiles). Saving,
 renaming, and removing have their own rate limit (`search-edits`, below).
 
+## Fantasy playoff schedules
+
+`app/services/playoffs.py` grades each team's opponents in the fantasy playoff weeks, by
+position, from the same defense factors as strength of schedule (fantasy points each defense
+allows to the position against the league average, shrunk toward average early in the season).
+Each playoff game is `easy` when the opponent is among the 8 most generous defenses of 32, `hard`
+among the 8 stingiest, and `average` otherwise, the same bands as the schedule chips. The whole
+stretch is the mean factor over the playoff weeks, ranked across the league, with a bye counted
+as 0, since a playoff bye costs a whole week; byes are also listed in `byes`.
+
+- **Tier lists**: `GET /tiers?playoff_weeks=15-17` adds `playoffs` to each player. The page's
+  Playoff matchups toggle uses the active league's weeks (`?po=` in the link).
+- **Player finder tags**: "Easy playoff schedule" (top 5 at the position for weeks 15-17, with no
+  bye) and "Tough playoff schedule" (bottom 5), once there are 10+ teams to rank and until the
+  playoffs end.
+- **Defenses**: `GET /defenses/{team}?playoff_weeks=` (default 15-17) adds `playoffs`, each week's
+  game and DST model projection, or a bye (`opponent: null`).
+
+Errors: `422 invalid_playoff_weeks` (not `first-last`, or not 1 to 4 weeks in order within weeks 1
+to 18). The Defenses page falls back to the default weeks if its league's are refused, and doesn't
+wait more than a moment for the leagues before loading a breakdown. A league whose stored settings
+no longer pass the rules reads as the defaults.
+
+## Waiver wire
+
+`GET /waivers` (and the page at `/waivers/`) ranks pickups for a profile (`X-Profile-Key`):
+players on none of its leagues' rosters, from `app/services/waivers.py`.
+
+| Parameter | Default | Notes |
+|---|---|---|
+| `horizon` | `ros` | `ros` (rest of season) or `week` (the current week) |
+| `position` | every position | `QB`, `RB`, `WR`, `TE`, `K`, or `DST` |
+| `league` | none | One of the profile's leagues: its lineup spots set replacement levels, and its roster gives the `drop` |
+| `teams` | 12 | 4 to 20, for replacement levels |
+| `limit` | 50 | 1 to 50 |
+
+**Pickup score.** Rest of season: projected points (schedule- and form-adjusted, as in trade
+values) minus a replacement-level player at the position, not floored at 0, since most of the
+wire sits below that line and the order there still matters. This week: start/sit's expected
+points (injuries, byes, matchup, and the K/DST models count; players on bye or whose game is over
+are left out) minus the week's replacement level, from the same lineup fill over the providers'
+projections for that week, so streaming QBs, kickers, and defenses don't bury every RB, WR, and
+TE. `over_replacement` is that difference for either horizon. Then bonuses, in points per game, for signs of a growing role that projections
+are slow to catch (`BONUSES`): an **opening** (a teammate at the same position who outscored the
+player this season is Out or on IR on the latest injury report, and the player isn't out
+himself) 2.0, **Snaps rising** 1.5,
+**Trending adds** 1.0, and a **Hot streak** 0.75. Rest of season, a bonus counts for up to 4 of
+the games left; for the week, once. Each candidate has `reasons` (projection, opening, tags,
+schedule, injury), each marked `plus`, `minus`, or `neutral`. Only the best 200 unrostered
+players by projection are scored.
+
+**Drop.** With `league`: the bench player (not in the best lineup by rest-of-season projection)
+with the least rest-of-season value whose loss still leaves as full a lineup in every remaining
+week (byes sit out, as do players on IR every week and players listed Out this week only), so a
+backup who covers a bye is kept. `null` when every bench player is needed, or there's no bench,
+with a warning saying so.
+
+The page filters by horizon, position, league size, and league, and to flagged players (a view
+of the same list); filters are kept in the link. Errors: `401 profile_key_required`,
+`404 league_not_found`, `422 invalid_request`, `503 leagues_unavailable`.
+
 ## Injury report
 
 `GET /injuries?week=10` lists fantasy players on a week's injury report (the latest by default),
@@ -625,7 +733,7 @@ empty and only the sync is shown.
 
 ## Player tags
 
-`GET /tags` returns 35 tags for quick lookup, each with what earns it, how many players have it,
+`GET /tags` returns 37 tags for quick lookup, each with what earns it, how many players have it,
 and every player's tags with the numbers behind them (`?player=<id>` for one player). The
 **Player finder** page (`/finder/`) filters by them, and player profiles link to it.
 
@@ -634,7 +742,7 @@ and every player's tags with the numbers behind them (`?player=<id>` for one pla
 | Role | Slot receiver, outside receiver, deep threat, possession receiver, after-the-catch threat, screen and short-area target, alpha receiver, receiving tight end, workhorse back, committee back, pass-catching back, goal-line back, rushing QB, gunslinger, high-volume passer |
 | Usage | High target share, air-yards leader, red-zone target, end-zone target, red-zone carries, third-down target, full-time snaps, part-time role, snaps rising |
 | Trend | Hot streak, cold streak, boom or bust, steady producer, TD-dependent, trending adds (ESPN) |
-| Status | Rookie, injury designation, on bye this week, easy or tough schedule ahead |
+| Status | Rookie, injury designation, on bye this week, easy or tough schedule ahead, easy or tough playoff schedule (weeks 15-17) |
 
 Role, usage, and trend tags use the current season's regular-season games (3+ games, and 15+
 targets for receiving-style tags) from `player_week_stats`, `player_game_usage`, and
@@ -661,14 +769,14 @@ stable for clients to branch on:
 | 400 | `bad_request` (including unparseable bodies), `invalid_if_match` |
 | 401 | `profile_key_required` |
 | 403 | `espn_private_league` (ESPN refused: add or refresh the league's cookies) |
-| 404 | `not_found`, `player_not_found`, `league_not_found`, `flag_not_found`, `search_not_found`, `espn_league_not_found`, `live_draft_not_found` |
+| 404 | `not_found`, `player_not_found`, `league_not_found`, `flag_not_found`, `search_not_found`, `espn_league_not_found`, `live_draft_not_found`, `sleeper_league_not_found`, `sleeper_user_not_found`, `import_team_not_found` |
 | 405 | `method_not_allowed` |
 | 409 | `league_limit`, `league_conflict`, `flag_limit`, `search_limit` |
 | 413 | `payload_too_large` (bodies over 256 KB) |
-| 422 | `invalid_request`, `invalid_trade`, `scoring_unavailable`, `invalid_draft_slot`, `invalid_drafted`, `invalid_start_sit`, `invalid_lineup`, `invalid_week`, `invalid_search`, `too_many_players`, `too_few_players` |
+| 422 | `invalid_request`, `invalid_trade`, `scoring_unavailable`, `invalid_draft_slot`, `invalid_drafted`, `invalid_start_sit`, `invalid_lineup`, `invalid_week`, `invalid_playoff_weeks`, `invalid_search`, `too_many_players`, `too_few_players` |
 | 429 | `rate_limited` (with a `Retry-After` header, in seconds) |
 | 500 | `internal_error` (details are logged on the server, never returned) |
-| 502 / 503 / 504 | `upstream_error`, `espn_unavailable`, `service_unavailable`, `leagues_unavailable`, `leagues_full`, `flags_full`, `searches_full`, `live_draft_busy`, `upstream_timeout` |
+| 502 / 503 / 504 | `upstream_error`, `espn_unavailable`, `sleeper_unavailable`, `service_unavailable`, `leagues_unavailable`, `leagues_full`, `flags_full`, `searches_full`, `live_draft_busy`, `upstream_timeout` |
 
 Validation errors don't echo the submitted input back. Browsers that hit a missing page get
 `frontend/404.html`; API clients (no `text/html` in `Accept`) get the JSON 404.
@@ -684,6 +792,7 @@ Validation errors don't echo the submitted input back. Browsers that hit a missi
 | `flag-edits` | flagging, unflagging, and notes (`PUT`/`DELETE /flags/{player_id}`) | 60 | 1 per second |
 | `search-edits` | saving, changing, and removing searches (`POST /searches`, `PUT`/`DELETE /searches/{id}`) | 30 | 1 every 2 seconds |
 | `live-draft-start` | connecting a live ESPN draft (`POST /draft/live`) | 6 | 3 a minute |
+| `league-import` | league imports (`POST /leagues/import/...`, `POST /leagues/{id}/import`), which also count against `league-changes` | 8 | 6 a minute |
 
 A rule can be limited to certain methods, so reading leagues only counts against `all`. The
 league-change limits can be tuned with `LEAGUE_CHANGE_BURST` and `LEAGUE_CHANGES_PER_SECOND`.

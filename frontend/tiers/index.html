@@ -28,6 +28,7 @@
             <li><a href="/" data-label="Trade analyzer">Trade analyzer</a></li>
             <li><a href="/defense/" data-label="Defenses">Defenses</a></li>
             <li><a href="/injuries/" data-label="Injuries">Injuries</a></li>
+            <li><a href="/waivers/" data-label="Waivers">Waivers</a></li>
           </ul>
         </li>
         <li class="nav-group">
@@ -97,6 +98,13 @@
           <option value="16">16 teams</option>
         </select>
       </fieldset>
+      <fieldset class="setup-group">
+        <legend>Playoff matchups</legend>
+        <div class="segmented" id="tier-playoffs" role="group" aria-label="Playoff matchups">
+          <button type="button" data-playoffs="off">Hide</button>
+          <button type="button" data-playoffs="on" id="tier-playoffs-on">Weeks 15–17</button>
+        </div>
+      </fieldset>
     </form>
 
     <p class="section-note tier-note" id="tier-note"></p>
@@ -122,6 +130,7 @@
   <script src="/vendor/lenis.min.js"></script>
   <script src="/motion.js"></script>
   <script src="/player-search.js"></script>
+  <script src="/league-store.js"></script>
   <script src="/tiers/tiers.js"></script>
 </body>
 </html>

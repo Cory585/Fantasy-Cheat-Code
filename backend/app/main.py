@@ -14,6 +14,7 @@ from app.api import (
     errors,
     flags,
     injuries,
+    league_import,
     leagues,
     live_draft,
     meta,
@@ -23,6 +24,7 @@ from app.api import (
     tags,
     tiers,
     trades,
+    waivers,
 )
 from app.api.errors import error_response
 from app.api.static import SiteFiles
@@ -65,6 +67,10 @@ def _is_leagues(path: str) -> bool:
     return path == "/leagues" or path.startswith("/leagues/")
 
 
+def _is_import(path: str) -> bool:
+    return path.startswith("/leagues/") and (path.startswith("/leagues/import/") or path.endswith("/import"))
+
+
 def _is_flags(path: str) -> bool:
     return path.startswith("/flags/")
 
@@ -93,6 +99,9 @@ limiter = RateLimiter(
         # Connecting a live draft reads ESPN and holds the league's cookies in memory.
         Rule("live-draft-start", burst=6, per_second=0.05,
              matches=lambda path: path == "/draft/live", methods=frozenset({"POST"})),
+        # Importing a league reads Sleeper or ESPN (a lookup, a preview, then the import): a
+        # small bucket like live draft's, with room for one import's few requests at once.
+        Rule("league-import", burst=8, per_second=0.1, matches=_is_import, methods=frozenset({"POST"})),
     ],
     trust_proxy=settings.trust_proxy,
     proxy_hops=settings.trusted_proxy_hops,
@@ -197,11 +206,13 @@ app.include_router(live_draft.router)
 app.include_router(start_sit.router)
 app.include_router(defenses.router)
 app.include_router(tiers.router)
+app.include_router(league_import.router)
 app.include_router(leagues.router)
 app.include_router(flags.router)
 app.include_router(searches.router)
 app.include_router(tags.router)
 app.include_router(injuries.router)
+app.include_router(waivers.router)
 
 
 @app.get("/health", tags=["meta"])

@@ -23,6 +23,7 @@ from app.models.tags import PlayerTag
 from app.models.usage import PlayerUsage
 from app.services.player_profile import LocalPlayerData, build_profile
 from app.services.compare import compare
+from app.services.playoffs import playoff_schedules
 from app.services.profiles import ProfileService
 from app.services.start_sit import StartSitAdvisor
 from app.services.usage import UsageData
@@ -90,7 +91,8 @@ def compare_players(
         if player is None:
             raise ApiError(404, "player_not_found", f"Player '{player_id}' not found")
         players.append(player)
-    return compare(players, valuation, usage, outlooks, stat_tags[0], advisor.current_week)
+    return compare(players, valuation, usage, outlooks, stat_tags[0], advisor.current_week,
+                   playoff_schedules(advisor.matchups))
 
 
 @router.get("/{player_id}", response_model=Player)

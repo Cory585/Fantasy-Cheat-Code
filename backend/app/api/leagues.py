@@ -27,13 +27,22 @@ router = APIRouter(prefix="/leagues", tags=["leagues"])
 LeagueId = Annotated[str, Path(pattern=LEAGUE_ID_PATTERN)]
 
 
-def _not_found() -> ApiError:
+def league_not_found() -> ApiError:
     return ApiError(404, "league_not_found", "That league isn't on this profile.")
 
 
-def _tag(league: League, response: Response) -> League:
+def tag_version(league: League, response: Response) -> League:
     response.headers["ETag"] = f'"{league.version}"'
     return league
+
+
+def conflict_response(current: League) -> JSONResponse:
+    """The 409 for a save made over a version that's no longer current, with the current league."""
+    return JSONResponse(
+        {"detail": "This league was changed somewhere else (another tab or device) since it was loaded.",
+         "code": "league_conflict", "league": current.model_dump()},
+        status_code=409, headers={"ETag": f'"{current.version}"'},
+    )
 
 
 def expected_version(
@@ -61,7 +70,7 @@ def list_leagues(owner: Owner, store: Store) -> LeagueList:
 def create_league(body: LeagueInput, owner: Owner, store: Store, response: Response) -> League:
     """Add a league. A profile holds at most MAX_LEAGUES (10); past that it's a 409."""
     try:
-        return _tag(store.create(owner, body.name, body.full_slots(), body.roster, MAX_LEAGUES), response)
+        return tag_version(store.create(owner, body.name, body.full_slots(), body.roster, MAX_LEAGUES, body.settings), response)
     except LeagueLimitReached as error:
         raise ApiError(409, "league_limit",
                        f"A profile can hold up to {MAX_LEAGUES} leagues. Remove one to add another.") from error
@@ -78,30 +87,26 @@ def get_league(league_id: LeagueId, owner: Owner, store: Store, response: Respon
     except LeagueStoreError as error:
         raise store_unavailable(error) from error
     if league is None:
-        raise _not_found()
-    return _tag(league, response)
+        raise league_not_found()
+    return tag_version(league, response)
 
 
 @router.put("/{league_id}", response_model=League, responses={409: {"description": "Saved elsewhere since If-Match"}})
 def save_league(league_id: LeagueId, body: LeagueInput, owner: Owner, store: Store, response: Response,
                 version: Annotated[int | None, Depends(expected_version)] = None):
-    """Replace a league's name, lineup spots, and roster. With `If-Match: "<version>"`, only if
+    """Replace a league's name, lineup spots, and roster (and its settings, when sent). With `If-Match: "<version>"`, only if
     nobody has saved it since that version: otherwise a 409 whose body includes the current
     league (`league`), so the client can show it instead."""
     try:
-        league = store.update(owner, league_id, body.name, body.full_slots(), body.roster, expected_version=version)
+        league = store.update(owner, league_id, body.name, body.full_slots(), body.roster, expected_version=version,
+                              settings=body.settings)
     except LeagueConflict as conflict:
-        current = conflict.current
-        return JSONResponse(
-            {"detail": "This league was changed somewhere else (another tab or device) since it was loaded.",
-             "code": "league_conflict", "league": current.model_dump()},
-            status_code=409, headers={"ETag": f'"{current.version}"'},
-        )
+        return conflict_response(conflict.current)
     except LeagueStoreError as error:
         raise store_unavailable(error) from error
     if league is None:
-        raise _not_found()
-    return _tag(league, response)
+        raise league_not_found()
+    return tag_version(league, response)
 
 
 @router.delete("/{league_id}", status_code=204)
@@ -111,5 +116,5 @@ def delete_league(league_id: LeagueId, owner: Owner, store: Store) -> Response:
     except LeagueStoreError as error:
         raise store_unavailable(error) from error
     if not removed:
-        raise _not_found()
+        raise league_not_found()
     return Response(status_code=204)

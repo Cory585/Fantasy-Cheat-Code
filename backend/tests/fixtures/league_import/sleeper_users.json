@@ -1,0 +1,5 @@
+[
+  {"user_id": "111", "display_name": "alex", "metadata": {"team_name": "Touchdown Town"}},
+  {"user_id": "222", "display_name": "sam", "metadata": {}},
+  {"user_id": "444", "display_name": "kim"}
+]

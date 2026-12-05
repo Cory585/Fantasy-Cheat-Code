@@ -1,0 +1,26 @@
+{
+  "id": 777,
+  "seasonId": 2026,
+  "settings": {
+    "name": "Office League",
+    "rosterSettings": {"lineupSlotCounts": {"0": 1, "2": 2, "4": 2, "6": 1, "23": 1, "7": 0, "16": 1, "17": 1, "20": 6, "21": 1, "3": 1}},
+    "scoringSettings": {"scoringItems": [{"statId": 53, "points": 1.0}, {"statId": 4, "points": 4.0}]},
+    "scheduleSettings": {"matchupPeriodCount": 14, "playoffTeamCount": 6, "playoffMatchupPeriodLength": 1}
+  },
+  "members": [
+    {"id": "{AAA}", "displayName": "office_alex"},
+    {"id": "{BBB}", "displayName": "office_sam"}
+  ],
+  "teams": [
+    {"id": 2, "location": "Second", "nickname": "Place", "owners": ["{BBB}"], "waiverRank": 1,
+     "roster": {"entries": [
+       {"playerId": 3001, "lineupSlotId": 2, "playerPoolEntry": {"player": {"fullName": "Sample RB One", "defaultPositionId": 2, "proTeamId": 4}}}
+     ]}},
+    {"id": 1, "name": "Team One", "owners": ["{AAA}"], "waiverRank": 2,
+     "roster": {"entries": [
+       {"playerId": 1001, "lineupSlotId": 0, "playerPoolEntry": {"player": {"fullName": "Sample QB One", "defaultPositionId": 1, "proTeamId": 12}}},
+       {"playerId": -16023, "lineupSlotId": 16, "playerPoolEntry": {"player": {"fullName": "Steelers D/ST", "defaultPositionId": 16, "proTeamId": 23}}},
+       {"playerId": 4242, "lineupSlotId": 20, "playerPoolEntry": {"player": {"fullName": "Rookie Nobody", "defaultPositionId": 3, "proTeamId": 28}}}
+     ]}}
+  ]
+}

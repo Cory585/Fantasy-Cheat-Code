@@ -26,9 +26,12 @@ from app.services.injury_report import InjuryReports, build_reports
 from app.data.profile_cache import ProfileCache
 from app.data.sources.espn_athletes import EspnAthleteSource
 from app.data.sources.espn_draft import EspnDraftSource
+from app.data.sources.espn_league import EspnLeagueSource
+from app.data.sources.sleeper import SleeperSource
 from app.data.sources.http import RateLimitedClient
 from app.services.defense_breakdown import DefenseBreakdowns
 from app.services.draft import DraftPlanner
+from app.services.league_import import LeagueImporter
 from app.services.live_draft import LiveDrafts
 from app.services.player_profile import LocalPlayerData
 from app.services.profiles import ProfileService
@@ -564,3 +567,27 @@ def get_live_drafts() -> LiveDrafts:
                 max_streams_per_client=settings.live_draft_streams_per_client,
             )
         return _live_drafts
+
+
+_league_importer: LeagueImporter | None = None
+_league_importer_lock = threading.Lock()
+
+
+def get_league_importer() -> LeagueImporter:
+    """Reads Sleeper and ESPN leagues for import, created on first use. One short-timeout,
+    size-capped client for both (its spacing is per host), as for live draft; imports are
+    rare, and rate limited per client (see app/main.py)."""
+    global _league_importer
+    with _league_importer_lock:
+        if _league_importer is None:
+            client = RateLimitedClient(
+                min_interval=0.2,
+                max_retries=1,
+                backoff_base=1.0,
+                timeout=8.0,
+                total_timeout=10.0,
+                max_response_bytes=5 * 1024 * 1024,
+                max_retry_delay=2.0,
+            )
+            _league_importer = LeagueImporter(SleeperSource(client), EspnLeagueSource(client))
+        return _league_importer
