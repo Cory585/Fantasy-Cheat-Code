@@ -510,9 +510,11 @@ moved into a league the first time the profile loads with none.
 | `PUT /leagues/{id}` | Replaces its name, spots, and roster (same body as `POST`); `settings` left out stay as they are. With `If-Match: "<version>"`, only if nobody has saved it since |
 | `DELETE /leagues/{id}` | Removes it. `204` |
 
-Each league also has `settings`: for now, `playoff_weeks`, the first and last week of its fantasy
-playoffs (default `[15, 17]`, 1 to 4 weeks within the regular season), set on **My team**. A save
-that leaves `settings` out keeps them, so an older page can't wipe them. A database made before
+Each league also has `settings`: `playoff_weeks`, the first and last week of its fantasy
+playoffs (default `[15, 17]`, 1 to 4 weeks within the regular season), set on **My team**;
+`scoring` (`standard`, `half_ppr`, or `ppr`) and `teams` (2 to 32), filled in by an import and
+otherwise `null`. A save that leaves `settings` out keeps them, so an older page can't wipe them;
+one that sends them replaces them all. A database made before
 settings gets the column on first use and reads every league as the defaults.
 
 Each league has a `version` that goes up by one with every save (also sent as the `ETag`
@@ -529,6 +531,31 @@ couldn't be read or written), `503 leagues_full` (the server holds `MAX_STORED_L
 default 100,000, across all profiles). The 10-league check and the insert share a transaction,
 so simultaneous requests can't slip past the cap. Making and removing leagues is rate limited
 (see below).
+
+**Importing from Sleeper or ESPN** (`app/api/league_import.py`, `app/services/league_import.py`).
+My team's import panel reads a league, lets you pick your team, and imports it into the league
+being edited:
+
+| Request | Does |
+|---|---|
+| `POST /leagues/import/sleeper-leagues` | A Sleeper user's NFL leagues this season: `{"username": "alex"}` |
+| `POST /leagues/import/preview` | The league's name, our lineup spots, scoring, playoff weeks, and teams to pick from: `{"provider": "sleeper", "league_id": "1048576000000000000"}`. Saves nothing |
+| `POST /leagues/{id}/import` | Imports a team: the preview's body plus `"team_id"`. Replaces the roster, lineup spots, and the settings the provider has; saves every team's roster; names the league after the provider's on its first import. Takes `If-Match` like `PUT`. Returns `{"league", "unmatched", "mates"}` |
+| `GET /leagues/{id}/mates` | Every team as of the last import (`roster` in our ids, `waiver_position`, `mine`), yours first |
+
+Sleeper's league API is public. ESPN's private leagues also need `"espn_s2"` and `"swid"` (and
+take `"season"`, default the current one); they're sent to ESPN for that request only, never
+stored or logged, so syncing a private league again asks for them again. Players are matched by
+id (Sleeper's are ours; a Sleeper defense's id is its team) or `espn_id`, and a defense the ids
+miss by its team. Anyone still unmatched is returned in `unmatched` and kept on the league's
+`imported` (`provider`, `league_id`, `season`, `team_id`, `team_name`, `league_name`, `synced`,
+`unmatched`), never silently dropped. Lineup spots map to ours where they fit: two-position
+flexes become FLEX, OP and SUPER_FLEX become SUPERFLEX, and IDP, bench, IR, and taxi spots are
+left out. Teams go in a `league_mates` table, scoped to the profile and removed with the league.
+
+Import errors: `403 espn_private_league`, `404 sleeper_league_not_found` /
+`espn_league_not_found` / `sleeper_user_not_found` / `import_team_not_found` (a `team_id` not in
+the league), `502 sleeper_unavailable` / `espn_unavailable`, and the league errors above.
 
 The start/sit page's **My lineup** mode sends the chosen league's
 roster and spots to `POST /start-sit/lineup`:
@@ -737,14 +764,14 @@ stable for clients to branch on:
 | 400 | `bad_request` (including unparseable bodies), `invalid_if_match` |
 | 401 | `profile_key_required` |
 | 403 | `espn_private_league` (ESPN refused: add or refresh the league's cookies) |
-| 404 | `not_found`, `player_not_found`, `league_not_found`, `flag_not_found`, `search_not_found`, `espn_league_not_found`, `live_draft_not_found` |
+| 404 | `not_found`, `player_not_found`, `league_not_found`, `flag_not_found`, `search_not_found`, `espn_league_not_found`, `live_draft_not_found`, `sleeper_league_not_found`, `sleeper_user_not_found`, `import_team_not_found` |
 | 405 | `method_not_allowed` |
 | 409 | `league_limit`, `league_conflict`, `flag_limit`, `search_limit` |
 | 413 | `payload_too_large` (bodies over 256 KB) |
 | 422 | `invalid_request`, `invalid_trade`, `scoring_unavailable`, `invalid_draft_slot`, `invalid_drafted`, `invalid_start_sit`, `invalid_lineup`, `invalid_week`, `invalid_playoff_weeks`, `invalid_search`, `too_many_players`, `too_few_players` |
 | 429 | `rate_limited` (with a `Retry-After` header, in seconds) |
 | 500 | `internal_error` (details are logged on the server, never returned) |
-| 502 / 503 / 504 | `upstream_error`, `espn_unavailable`, `service_unavailable`, `leagues_unavailable`, `leagues_full`, `flags_full`, `searches_full`, `live_draft_busy`, `upstream_timeout` |
+| 502 / 503 / 504 | `upstream_error`, `espn_unavailable`, `sleeper_unavailable`, `service_unavailable`, `leagues_unavailable`, `leagues_full`, `flags_full`, `searches_full`, `live_draft_busy`, `upstream_timeout` |
 
 Validation errors don't echo the submitted input back. Browsers that hit a missing page get
 `frontend/404.html`; API clients (no `text/html` in `Accept`) get the JSON 404.
@@ -760,6 +787,7 @@ Validation errors don't echo the submitted input back. Browsers that hit a missi
 | `flag-edits` | flagging, unflagging, and notes (`PUT`/`DELETE /flags/{player_id}`) | 60 | 1 per second |
 | `search-edits` | saving, changing, and removing searches (`POST /searches`, `PUT`/`DELETE /searches/{id}`) | 30 | 1 every 2 seconds |
 | `live-draft-start` | connecting a live ESPN draft (`POST /draft/live`) | 6 | 3 a minute |
+| `league-import` | league imports (`POST /leagues/import/...`, `POST /leagues/{id}/import`), which also count against `league-changes` | 8 | 6 a minute |
 
 A rule can be limited to certain methods, so reading leagues only counts against `all`. The
 league-change limits can be tuned with `LEAGUE_CHANGE_BURST` and `LEAGUE_CHANGES_PER_SECOND`.

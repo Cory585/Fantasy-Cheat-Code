@@ -13,7 +13,7 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
 | Defense breakdown | `/defense/` | The best defenses to start this week, then ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
 | This week | `/week/` | A checklist for each league: starters who might not play, empty spots, what changed since your last visit, the closest calls, and flagged players on the injury report; prints cleanly |
-| My team | `/team/` | Saves your roster, lineup spots, and fantasy playoff weeks for each league |
+| My team | `/team/` | Saves your roster, lineup spots, and fantasy playoff weeks for each league, or imports them from a Sleeper or ESPN league |
 | Profile | `/profile/` | Holds your leagues (up to 10): add, rename, remove, and move them to another device |
 | Player profiles | `/player/?id=…` | Bio, NFL and college stats, combine results, and this season's usage by week (snap, target, and carry share, red-zone touches, points) |
 | Compare players | `/compare/?p=…&p=…` | Two to four players side by side: projection, points per game, red-zone touches, schedule, tags, and weekly usage charts, with the best in each row marked |
@@ -181,6 +181,8 @@ says its stats aren't available yet.
 | `GET /defenses/{team}` | One defense by position group and unit, with league ranks, fantasy points allowed, and next games' DST projections |
 | `GET /leagues`, `POST /leagues` | The leagues on a profile (`X-Profile-Key` header), and adding one |
 | `GET /leagues/{id}`, `PUT /leagues/{id}`, `DELETE /leagues/{id}` | One league: read, save (send `If-Match` with its `version` to refuse overwriting a newer save: `409 league_conflict`), remove |
+| `POST /leagues/import/preview`, `POST /leagues/{id}/import` | Import your team from a Sleeper or ESPN league into a league on the profile (or sync it again), with players we don't have listed |
+| `GET /leagues/{id}/mates` | Every team's roster in an imported league, read-only |
 | `GET /flags`, `PUT /flags/{player_id}`, `DELETE /flags/{player_id}` | Flagged players (waiver targets) on a profile (`X-Profile-Key` header): list, flag (optionally with a private `note`), unflag; up to 100 |
 | `GET /searches`, `POST /searches`, `PUT /searches/{id}`, `DELETE /searches/{id}` | Saved Player finder searches on a profile (`X-Profile-Key` header): list, save, rename or refresh, remove; up to 20 |
 
