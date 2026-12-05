@@ -1,11 +1,14 @@
 "use strict";
 
-// Defense breakdown: one team's position groups, unit results, fantasy points allowed, and next
-// DST projections, plus a sortable league table. Data comes from /defenses and /defenses/{team}.
-// Names come from outside providers, so they're always inserted as text.
+// Defense breakdown: the best defenses to start this week, one team's position groups, unit
+// results, fantasy points allowed, and next DST projections, plus a sortable league table. Data
+// comes from /defenses/week, /defenses, and /defenses/{team}. Names come from outside providers,
+// so they're always inserted as text.
 
 (() => {
-  const { el, ordinal, getJson, errorBlock, avatar } = window.PlayerUI;
+  const { el, ordinal, getJson, errorBlock, avatar, loadMeta } = window.PlayerUI;
+  const Store = window.LeagueStore;
+  const Flags = window.Flags;
   const $ = (id) => document.getElementById(id);
   const els = {
     status: $("data-status"),
@@ -24,7 +27,15 @@
     league: $("df-league"),
     head: $("df-table-head"),
     body: $("df-table-body"),
+    week: $("df-week"),
+    weekSelect: $("df-week-select"),
+    weekError: $("df-week-error"),
+    weekList: $("df-week-list"),
+    weekMore: $("df-week-more"),
+    weekExtra: $("df-week-extra"),
   };
+  const WEEK_SHOWN = 8; // defenses listed before "Show all"
+  const WEEK_REASONS = 3;
   const STORAGE_KEY = "fcc.defense.team";
   const GROUPS = [["DL", "Line"], ["LB", "Linebackers"], ["CB", "Corners"], ["S", "Safeties"]];
   const PERCENT_STATS = new Set(["sack_rate", "int_rate"]);
@@ -35,6 +46,7 @@
   let sort = { key: "overall_rank", ascending: true };
   let loading = 0; // id of the latest team request, so a slow older one can't overwrite it
   let shown = null; // the team whose breakdown is on screen
+  const best = { data: null, all: false, loading: 0, rostered: new Set() };
 
   // ---------- helpers ----------
 
@@ -332,6 +344,129 @@
 
   els.select.addEventListener("change", () => showTeam(els.select.value));
 
+  // ---------- best defenses this week ----------
+
+  // DST ids on any of this profile's league rosters. Without leagues (or if they can't be
+  // loaded) nothing is marked, which is the right answer for a visitor with no team.
+  async function loadRostered() {
+    try {
+      const { leagues } = await Store.list();
+      best.rostered = new Set(leagues.flatMap((league) => league.roster));
+    } catch {
+      best.rostered = new Set();
+    }
+  }
+
+  function weekRow(pw, index) {
+    const p = pw.player;
+    const item = el("li", "df-week-row");
+    item.append(el("span", "df-week-rank", String(index + 1)));
+
+    const who = el("div", "df-week-who");
+    const name = el("button", "df-team-link df-week-team", p.name);
+    name.type = "button";
+    name.dataset.team = p.team;
+    const opponent = pw.matchup ? `${pw.matchup.home ? "vs" : "at"} ${pw.matchup.opponent}` : "";
+    const line = el("span", "df-week-opp", opponent);
+    if (best.rostered.has(p.id)) line.append(" ", el("span", "chip chip-easy", "On your team"));
+    const nameRow = el("div", "df-week-name");
+    nameRow.append(avatar({ name: p.name, team: p.team, position: "DST" }, "sm"), name);
+    who.append(nameRow, line);
+
+    const proj = el("div", "df-game-proj");
+    proj.append(el("span", "df-game-points", pw.projection.toFixed(1)),
+                el("span", "df-game-rank", `${pw.floor.toFixed(0)}–${pw.ceiling.toFixed(0)} range`));
+    item.append(who, proj, Flags.button(p, { compact: true }));
+
+    const reasons = pw.reasons.filter((r) => r.kind !== "projection" || r.effect !== "neutral").slice(0, WEEK_REASONS);
+    if (reasons.length) {
+      const list = el("ul", "df-game-factors");
+      for (const r of reasons) list.append(el("li", r.effect === "plus" ? "is-plus" : r.effect === "minus" ? "is-minus" : "", r.text));
+      item.append(list);
+    }
+    return item;
+  }
+
+  function renderWeek() {
+    const data = best.data;
+    if (!data) return;
+    const rows = best.all ? data.defenses : data.defenses.slice(0, WEEK_SHOWN);
+    els.weekList.replaceChildren(...(rows.length
+      ? rows.map(weekRow)
+      : [el("li", "df-empty", `No defenses left to play in week ${data.week}.`)]));
+    const hidden = data.defenses.length - WEEK_SHOWN;
+    els.weekMore.hidden = hidden <= 0;
+    els.weekMore.textContent = best.all ? "Show fewer" : `Show all ${data.defenses.length}`;
+    els.weekMore.setAttribute("aria-expanded", String(best.all));
+    const extra = [];
+    if (data.played.length) {
+      extra.push(`Already final: ${data.played.map((pw) => `${pw.player.team} ${pw.projection.toFixed(0)}`).join(", ")}.`);
+    }
+    if (data.on_bye.length) extra.push(`On bye: ${data.on_bye.join(", ")}.`);
+    els.weekExtra.textContent = extra.join(" ");
+    els.weekExtra.hidden = !extra.length;
+  }
+
+  async function showWeek(week) {
+    const id = ++best.loading;
+    els.weekError.hidden = true;
+    els.weekList.setAttribute("aria-busy", "true");
+    let data;
+    try {
+      const query = week ? `?week=${encodeURIComponent(week)}` : "";
+      data = await getJson(`/defenses/week${query}`, "Couldn't rank this week's defenses");
+    } catch (error) {
+      if (id !== best.loading) return;
+      els.weekList.removeAttribute("aria-busy");
+      els.weekError.hidden = false;
+      els.weekError.replaceChildren(errorBlock(error, () => showWeek(week)));
+      if (best.data) els.weekSelect.value = String(best.data.week);
+      return;
+    }
+    if (id !== best.loading) return;
+    els.weekList.removeAttribute("aria-busy");
+    best.data = data;
+    els.weekSelect.value = String(data.week);
+    renderWeek();
+  }
+
+  async function startWeek() {
+    els.week.hidden = false;
+    const [meta] = await Promise.all([loadMeta(), loadRostered(), Flags.load().catch(() => null)]);
+    const [first, last] = meta?.weeks || [];
+    const current = meta?.current_week;
+    if (first && last && current) {
+      const weeks = [];
+      for (let w = Math.max(first, current); w <= last; w += 1) weeks.push(w);
+      els.weekSelect.replaceChildren(...weeks.map((w) => {
+        const option = el("option", null, `Week ${w}`);
+        option.value = String(w);
+        return option;
+      }));
+      els.weekSelect.disabled = weeks.length < 2;
+    }
+    await showWeek(null);
+  }
+
+  els.weekSelect.addEventListener("change", () => showWeek(Number(els.weekSelect.value)));
+  els.weekMore.addEventListener("click", () => {
+    best.all = !best.all;
+    renderWeek();
+  });
+  els.weekList.addEventListener("click", async (event) => {
+    const button = event.target.closest("button[data-team]");
+    if (!button || !league?.teams.some((t) => t.team === button.dataset.team)) return;
+    const team = button.dataset.team;
+    const opened = showTeam(team);
+    els.team.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    await opened;
+    if (shown === team) els.name.focus({ preventScroll: true });
+  });
+  Store.onChange(async () => {
+    await loadRostered();
+    renderWeek();
+  });
+
   // ---------- start ----------
 
   async function start() {
@@ -358,5 +493,6 @@
     await showTeam(team, { push: Boolean(asked) });
   }
 
+  startWeek();
   start();
 })();

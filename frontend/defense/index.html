@@ -75,6 +75,23 @@
   <main class="df-page">
     <div id="df-error" hidden></div>
 
+    <section class="df-section" id="df-week" aria-labelledby="df-week-heading" hidden>
+      <div class="section-head">
+        <div>
+          <h2 id="df-week-heading" class="section-heading">Best defenses this week</h2>
+          <p class="section-note" id="df-week-note">Expected DST points: the providers' projection blended with the defense matchup model, as on Start/sit.</p>
+        </div>
+        <label class="inline-field">
+          <span>Week</span>
+          <select id="df-week-select" disabled></select>
+        </label>
+      </div>
+      <div id="df-week-error" hidden></div>
+      <ol class="df-week-list" id="df-week-list" aria-live="polite"></ol>
+      <button class="btn btn-quiet btn-small df-week-more" id="df-week-more" type="button" hidden></button>
+      <p class="section-note" id="df-week-extra"></p>
+    </section>
+
     <section id="df-team" aria-labelledby="df-team-name" hidden>
       <div class="df-hero">
         <div class="df-hero-id">
@@ -157,6 +174,8 @@
   <script src="/vendor/lenis.min.js"></script>
   <script src="/motion.js"></script>
   <script src="/player-search.js"></script>
+  <script src="/league-store.js"></script>
+  <script src="/flags.js"></script>
   <script src="/defense/defense.js"></script>
 </body>
 </html>

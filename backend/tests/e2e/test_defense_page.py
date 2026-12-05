@@ -4,6 +4,7 @@ from playwright.sync_api import expect
 from app.api.dependencies import get_defense_breakdowns
 from app.main import app
 from app.services.defense_breakdown import DefenseBreakdowns
+from app.services.special_teams import ModelEstimate, TeamModels
 from tests.test_defense_breakdown import league_db  # noqa: F401 - pytest fixture
 
 pytestmark = pytest.mark.e2e
@@ -88,3 +89,40 @@ def test_without_data_says_stats_are_not_available_yet(page):
     expect(page.locator("#df-error")).to_contain_text("Defense stats aren't available yet")
     expect(page.locator("#df-error")).not_to_contain_text("python -m")
     expect(page.locator("#df-team")).to_be_hidden()
+
+
+@pytest.fixture
+def week_defenses(defenses):
+    from tests.test_best_defenses import use
+    use(TeamModels(dst={"BUF": {7: ModelEstimate(12.0, (("opponent's Vegas total", 3.0),))},
+                        "MIA": {7: ModelEstimate(6.0)}}))
+
+
+def test_best_defenses_this_week(page, week_defenses):
+    page.goto("/defense/")
+    rows = page.locator("#df-week-list .df-week-row")
+    expect(rows).to_have_count(2)
+    # The matchup model lifts Buffalo over Miami's higher provider projection.
+    expect(rows.first.locator(".df-week-team")).to_have_text("BUF D/ST")
+    expect(rows.first.locator(".df-week-opp")).to_have_text("vs MIA")
+    expect(rows.first.locator(".df-game-factors")).to_contain_text("Vegas")
+    expect(page.locator("#df-week-extra")).to_contain_text("On bye: KC.")
+    expect(page.locator("#df-week-extra")).to_contain_text("Already final:")
+    expect(page.locator("#df-week-more")).to_be_hidden()
+
+    # A team's name opens its breakdown below.
+    rows.first.locator(".df-week-team").click()
+    expect(page.locator("#df-team-name")).to_have_text("Buffalo Bills")
+    expect(page.locator("#df-team-name")).to_be_focused()
+    assert not page.problems.errors
+
+
+def test_best_defenses_marks_your_team(page, week_defenses):
+    page.goto("/team/")
+    page.evaluate("""async () => {
+      await window.LeagueStore.create({name: "Home", roster: ["MIA"]});
+    }""")
+    page.goto("/defense/")
+    mia = page.locator("#df-week-list .df-week-row", has_text="MIA D/ST")
+    expect(mia.locator(".chip")).to_have_text("On your team")
+    expect(page.locator("#df-week-list .df-week-row", has_text="BUF D/ST").locator(".chip")).to_have_count(0)
