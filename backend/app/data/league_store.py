@@ -96,14 +96,15 @@ def _iso(timestamp: float) -> str:
 
 
 def _settings(text: str | None) -> LeagueSettings:
-    """A league's settings. Like saved searches, settings saved under rules that have since got
-    stricter are read as they were saved; saving the league again applies the new rules."""
+    """A league's settings. Settings saved under rules that have since got stricter read as the
+    defaults, not as they were saved: pages send settings back with each save, so an echoed
+    invalid value would make every later save of the league fail."""
     if not text:
         return LeagueSettings()
     try:
         return LeagueSettings.model_validate_json(text)
     except ValidationError:
-        return LeagueSettings.model_construct(**{**LeagueSettings().model_dump(), **json.loads(text)})
+        return LeagueSettings()
 
 
 def _league(row) -> League:

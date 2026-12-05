@@ -24,7 +24,8 @@ class PlayoffSchedule(BaseModel):
     weeks: tuple[int, int] = Field(description="First and last playoff week")
     games: list[PlayoffGame] = Field(description="One per playoff week, byes included")
     factor: float | None = Field(
-        default=None, description="Mean of the opponents' points allowed vs league average (>1 = easier); byes skipped")
+        default=None, description="Mean over the playoff weeks of the opponents' points allowed vs league average "
+                                  "(>1 = easier); a bye counts as 0")
     rank: int | None = Field(default=None, description="1 = easiest playoff schedule at the position")
     teams: int = 0
     grade: Grade | None = None

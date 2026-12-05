@@ -6,8 +6,8 @@ schedule (`app/services/outlook.py`): how many fantasy points each defense allow
 position, relative to the league average and shrunk toward average early in the season. Each
 playoff game is graded by where the opponent ranks: the 8 most generous of 32 defenses are
 easy, the 8 stingiest hard (the same bands as the schedule chips). A team's playoff schedule
-is the mean factor over its playoff games, ranked across the league; byes are listed, since a
-bye in the fantasy playoffs costs a whole week.
+is the mean factor over its playoff weeks, ranked across the league. A bye counts as a factor
+of 0 (no points that week), since a bye in the fantasy playoffs costs a whole week.
 """
 
 from collections.abc import Iterable
@@ -48,6 +48,7 @@ def playoff_schedules(matchups: MatchupData, weeks: tuple[int, int] = DEFAULT_WE
                 game = by_week.get(week)
                 if game is None:
                     games.append(PlayoffGame(week=week))
+                    faced.append(0.0)  # a bye scores nothing
                     continue
                 rank = opponent_ranks.get(game.opponent)
                 teams = len(opponent_ranks) if rank else 0
@@ -55,7 +56,7 @@ def playoff_schedules(matchups: MatchupData, weeks: tuple[int, int] = DEFAULT_WE
                                          grade=_grade(rank, teams)))
                 if game.opponent in factors:
                     faced.append(factors[game.opponent])
-            if faced:
+            if any(faced):  # a team with only byes (or opponents without factors) isn't ranked
                 means[team] = sum(faced) / len(faced)
             schedules[team] = PlayoffSchedule(weeks=weeks, games=games, byes=[g.week for g in games if g.opponent is None],
                                               factor=round(means[team], 3) if team in means else None)
