@@ -2780,6 +2780,37 @@ body[data-mode="compare"] .lineup-only { display: none; }
 .df-game-factors .is-minus { color: var(--bad); }
 .df-empty { color: var(--muted); }
 
+.df-week-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.5rem; }
+
+.df-week-row {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem 0.875rem;
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.df-week-rank {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.df-week-who { display: grid; min-width: 0; }
+.df-week-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.df-week-team { overflow-wrap: anywhere; }
+.df-week-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; padding-left: 2.5rem; }
+.df-week-opp { color: var(--muted); font-size: 0.8125rem; }
+.df-week-side { display: flex; align-items: center; gap: 0.75rem; }
+.df-week-row .df-game-factors { grid-column: 2 / -1; }
+.df-week-more { margin-top: 0.75rem; }
+#df-week-extra { margin-top: 0.75rem; }
+
 .df-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
@@ -2825,6 +2856,9 @@ th[aria-sort="descending"] .df-sort.is-active::after { content: " \25BC"; }
   .df-tile { padding: 0.5rem; }
   .df-tile-value { font-size: 1.375rem; }
   .df-allowed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .df-week-row { grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: 0.25rem 0.5rem; }
+  .df-week-side { gap: 0.5rem; }
+  .df-week-row .df-game-factors { grid-column: 1 / -1; }
 }
 
 /* ---------- Trade reasons and player breakdown ---------- */

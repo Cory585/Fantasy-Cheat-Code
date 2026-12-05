@@ -462,7 +462,7 @@ with them can't be backtested yet.
 
 ## Defense breakdown
 
-`/defense/` (API: `GET /defenses` and `GET /defenses/{team}?season=`) ranks every defense's
+`/defense/` (API: `GET /defenses`, `GET /defenses/{team}?season=`, and `GET /defenses/week`) ranks every defense's
 position groups and units across the league, from `app/services/defense_breakdown.py`:
 
 - **Position groups**: the line (DE, DT, NT), linebackers (including OLB edge rushers, as
@@ -478,6 +478,15 @@ position groups and units across the league, from `app/services/defense_breakdow
   games** with the DST model's projection, its rank that week, and the reasons.
 
 Breakdowns are computed once per season and rebuilt when the database changes.
+
+**Best defenses this week.** `GET /defenses/week?week=` (default: the current week) ranks every
+defense for one week the way Start/sit scores them: the providers' projection blended with the
+DST matchup model, with the same floor, ceiling, and `reasons`. `defenses` holds the teams still
+to play, best first; `played` holds teams whose game is already final (`actual_points`, null until the score is
+collected), and `on_bye` the teams off that week. The top of `/defense/` lists the best eight (Show all for the
+rest), with a week picker, a Flag toggle, and an "On your team" marker for defenses on any of
+your leagues' rosters. Errors: `422 invalid_week` (outside the synced weeks), `422 invalid_request`
+(not a week from 1 to 18).
 
 ### Leagues, your team, and lineup
 
