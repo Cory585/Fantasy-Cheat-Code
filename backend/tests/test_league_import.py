@@ -2,13 +2,18 @@
 the providers (with fake clients: no network)."""
 
 import json
+import secrets
 from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from app.api.dependencies import get_league_importer, get_player_repository
+from app.data.repository import InMemoryPlayerRepository
 from app.data.sources.espn_league import EspnLeagueSource
 from app.data.sources.sleeper import SleeperSource
+from app.main import app
 from app.models.league_import import ImportSource
 from app.models.player import Player, Position
 from app.models.trade import ScoringFormat
@@ -22,6 +27,7 @@ from app.services.league_import import (
     parse_sleeper,
 )
 
+client = TestClient(app)
 FIXTURES = Path(__file__).parent / "fixtures" / "league_import"
 
 
@@ -202,3 +208,167 @@ def test_sleeper_user_leagues():
     nobody, _, _ = importer({"/user/ghost": None})
     with pytest.raises(ImportNotFound):
         nobody.sleeper_leagues("ghost", 2026)
+
+
+# ---------- API ----------
+
+
+def use(reader, players=PLAYERS):
+    app.dependency_overrides[get_league_importer] = lambda: reader
+    app.dependency_overrides[get_player_repository] = lambda: InMemoryPlayerRepository(players)
+
+
+def new_league(headers, **extra):
+    return client.post("/leagues", headers=headers, json={"name": "Mine", "roster": ["wr1"], **extra}).json()
+
+
+def headers():
+    return {"X-Profile-Key": secrets.token_urlsafe(32)}
+
+
+def test_preview_lists_the_teams_to_choose_from():
+    reader, _, _ = importer(sleeper_routes())
+    use(reader)
+    resp = client.post("/leagues/import/preview", json={"provider": "sleeper", "league_id": SLEEPER_ID})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["name"] == "Group Chat League" and body["scoring"] == "half_ppr"
+    assert [(t["id"], t["name"], t["players"]) for t in body["teams"]][:2] == [("1", "Touchdown Town", 3),
+                                                                              ("2", "sam", 4)]
+
+
+def test_import_fills_the_league_and_saves_every_team():
+    reader, _, _ = importer(sleeper_routes())
+    use(reader)
+    h = headers()
+    league = new_league(h)
+    resp = client.post(f"/leagues/{league['id']}/import", headers={**h, "If-Match": '"1"'},
+                       json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "2"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    saved = body["league"]
+    assert saved["id"] == league["id"] and saved["version"] == 2 and resp.headers["ETag"] == '"2"'
+    assert saved["roster"] == ["qb1", "wr1", "dst1"]
+    assert saved["name"] == "Group Chat League"
+    assert saved["slots"]["SUPERFLEX"] == 1
+    assert saved["settings"] == {"playoff_weeks": [15, 17], "scoring": "half_ppr", "teams": 4}
+    imported = saved["imported"]
+    assert (imported["provider"], imported["team_id"], imported["team_name"]) == ("sleeper", "2", "sam")
+    assert [u["provider_id"] for u in body["unmatched"]] == ["9999"] == [u["provider_id"] for u in imported["unmatched"]]
+    assert body["mates"] == 3
+
+    mates = client.get(f"/leagues/{league['id']}/mates", headers=h).json()
+    assert mates["synced"] == imported["synced"]
+    assert [(t["name"], t["mine"]) for t in mates["teams"]][0] == ("sam", True)
+    alex = next(t for t in mates["teams"] if t["name"] == "Touchdown Town")
+    assert alex["roster"] == ["rb1"] and alex["waiver_position"] == 1  # rb2 and te1 aren't in this pool
+
+    # It's in the league list too, and a plain save keeps it.
+    put = client.put(f"/leagues/{league['id']}", headers=h, json={"name": "Renamed", "roster": ["qb1"]}).json()
+    assert put["imported"]["team_id"] == "2" and put["settings"]["scoring"] == "half_ppr"
+
+
+def test_syncing_again_keeps_a_rename_and_checks_the_version():
+    reader, _, _ = importer(sleeper_routes())
+    use(reader)
+    h = headers()
+    league = new_league(h)
+    source = {"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "2"}
+    client.post(f"/leagues/{league['id']}/import", headers=h, json=source)
+    client.put(f"/leagues/{league['id']}", headers=h, json={"name": "Renamed", "roster": []})
+    stale = client.post(f"/leagues/{league['id']}/import", headers={**h, "If-Match": '"2"'}, json=source)
+    assert stale.status_code == 409 and stale.json()["code"] == "league_conflict"
+    assert stale.json()["league"]["version"] == 3
+    again = client.post(f"/leagues/{league['id']}/import", headers={**h, "If-Match": '"3"'}, json=source).json()
+    assert again["league"]["name"] == "Renamed" and again["league"]["roster"] == ["qb1", "wr1", "dst1"]
+    assert again["league"]["version"] == 4
+
+
+def test_an_espn_import_matches_by_espn_id():
+    reader, _, _ = importer(espn_routes={"/leagues/777": fixture("espn_league.json")})
+    use(reader)
+    h = headers()
+    league = new_league(h)
+    body = client.post(f"/leagues/{league['id']}/import", headers=h,
+                       json={"provider": "espn", "league_id": "777", "season": 2026, "team_id": "1"}).json()
+    assert body["league"]["roster"] == ["qb1", "dst1"]
+    assert body["league"]["settings"]["scoring"] == "ppr"
+    assert [u["name"] for u in body["unmatched"]] == ["Rookie Nobody"]
+
+
+def test_import_errors():
+    h = headers()
+    league = new_league(h)
+    url = f"/leagues/{league['id']}/import"
+    private, _, _ = importer(espn_routes={"/leagues/777": status_error(401)})
+    use(private)
+    resp = client.post(url, headers=h, json={"provider": "espn", "league_id": "777", "team_id": "1"})
+    assert resp.status_code == 403 and resp.json()["code"] == "espn_private_league"
+    assert "espn_s2" in resp.json()["detail"]
+
+    missing, _, _ = importer({f"/league/{SLEEPER_ID}": None})
+    use(missing)
+    resp = client.post(url, headers=h, json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "1"})
+    assert resp.status_code == 404 and resp.json()["code"] == "sleeper_league_not_found"
+
+    down, _, _ = importer({f"/league/{SLEEPER_ID}": status_error(500)})
+    use(down)
+    resp = client.post("/leagues/import/preview", json={"provider": "sleeper", "league_id": SLEEPER_ID})
+    assert resp.status_code == 502 and resp.json()["code"] == "sleeper_unavailable"
+
+    reader, _, _ = importer(sleeper_routes())
+    use(reader)
+    resp = client.post(url, headers=h, json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "99"})
+    assert resp.status_code == 404 and resp.json()["code"] == "import_team_not_found"
+    assert client.get(f"/leagues/{league['id']}", headers=h).json()["version"] == 1  # nothing saved
+
+    other = client.post("/leagues/nosuchleague1/import", headers=h,
+                        json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "1"})
+    assert other.status_code == 404 and other.json()["code"] == "league_not_found"
+    assert client.post(url, json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "1"}).status_code == 401
+    bad = client.post(url, headers=h, json={"provider": "yahoo", "league_id": "1", "team_id": "1"})
+    assert bad.status_code == 422
+
+
+def test_removing_a_league_removes_its_teams():
+    reader, _, _ = importer(sleeper_routes())
+    use(reader)
+    h = headers()
+    league = new_league(h)
+    client.post(f"/leagues/{league['id']}/import", headers=h,
+                json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "1"})
+    assert client.delete(f"/leagues/{league['id']}", headers=h).status_code == 204
+    assert client.get(f"/leagues/{league['id']}/mates", headers=h).status_code == 404
+    # Another profile can't read them either.
+    league = new_league(h)
+    client.post(f"/leagues/{league['id']}/import", headers=h,
+                json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "1"})
+    assert client.get(f"/leagues/{league['id']}/mates", headers=headers()).status_code == 404
+
+
+def test_a_league_never_imported_has_no_mates():
+    h = headers()
+    league = new_league(h)
+    assert client.get(f"/leagues/{league['id']}/mates", headers=h).json() == {
+        "league_id": league["id"], "synced": None, "teams": []}
+
+
+def test_sleeper_user_lookup_endpoint():
+    reader, _, _ = importer({"/user/alex": {"user_id": "111"},
+                             "/user/111/leagues/nfl/2026": [{"league_id": SLEEPER_ID, "name": "Group Chat"}]})
+    use(reader)
+    body = client.post("/leagues/import/sleeper-leagues", json={"username": "alex", "season": 2026}).json()
+    assert body["leagues"][0]["league_id"] == SLEEPER_ID
+    nobody, _, _ = importer({"/user/ghost": None})
+    use(nobody)
+    resp = client.post("/leagues/import/sleeper-leagues", json={"username": "ghost", "season": 2026})
+    assert resp.status_code == 404 and resp.json()["code"] == "sleeper_user_not_found"
+    assert client.post("/leagues/import/sleeper-leagues", json={"username": "../etc"}).status_code == 422
+
+
+def test_imports_are_rate_limited():
+    reader, _, _ = importer(sleeper_routes())
+    use(reader)
+    codes = [client.post("/leagues/import/preview", json={"provider": "sleeper", "league_id": SLEEPER_ID}).status_code
+             for _ in range(10)]
+    assert codes[:8] == [200] * 8 and 429 in codes

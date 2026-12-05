@@ -13,6 +13,7 @@ from app.api.dependencies import (
     get_defense_breakdowns,
     get_freshness,
     get_injury_reports,
+    get_league_importer,
     get_league_store,
     get_live_drafts,
     get_local_player_data,
@@ -42,6 +43,13 @@ class NoNetworkLiveDrafts:
         raise AssertionError("tests must not read real ESPN drafts; override get_live_drafts")
 
 
+class NoNetworkImporter:
+    """Default league importer in tests: never contacts Sleeper or ESPN."""
+
+    def __getattr__(self, name):
+        raise AssertionError("tests must not read real Sleeper or ESPN leagues; override get_league_importer")
+
+
 class NoNetworkProfiles:
     """Default profile service in tests: never contacts ESPN."""
 
@@ -64,6 +72,7 @@ def use_sample_players(tmp_path):
     app.dependency_overrides[get_defense_breakdowns] = lambda: DefenseBreakdowns(None)
     app.dependency_overrides[get_league_store] = lambda: leagues
     app.dependency_overrides[get_live_drafts] = NoNetworkLiveDrafts
+    app.dependency_overrides[get_league_importer] = NoNetworkImporter
     app.dependency_overrides[get_stat_tags] = lambda: ({}, None)
     app.dependency_overrides[get_injury_reports] = lambda: InjuryReports(None, {}, [])
     app.dependency_overrides[get_freshness] = lambda: Freshness()
