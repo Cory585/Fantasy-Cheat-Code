@@ -210,6 +210,17 @@ window.LeagueStore = (() => {
   const DEFAULT_PLAYOFF_WEEKS = [15, 17];
   const playoffWeeks = (league) => clean(league).settings?.playoff_weeks || DEFAULT_PLAYOFF_WEEKS;
 
+  // The active league's playoff weeks, or the usual ones with no leagues or when they can't load.
+  // For pages that ask the server for playoff schedules (`?playoff_weeks=`).
+  async function activePlayoffWeeks() {
+    try {
+      const { leagues } = await list();
+      return playoffWeeks(activeLeague(leagues) || {});
+    } catch {
+      return DEFAULT_PLAYOFF_WEEKS;
+    }
+  }
+
   // Tell other tabs that the leagues changed (they listen with `onChange`).
   function announce() {
     write(CHANGED_KEY, `${Date.now()}-${Math.random()}`);
@@ -424,6 +435,6 @@ window.LeagueStore = (() => {
     waivers,
     SLOTS, DEFAULT_SLOTS, DEFAULT_PLAYOFF_WEEKS, MAX_LEAGUES, MAX_ROSTER, MAX_SLOT, MAX_NAME,
     profileKey, useProfileKey, isValidKey, isPersistent: () => (profileKey(), persistent),
-    list, create, save, remove, clean, playoffWeeks, validPlayoffWeeks, activeLeague, setActive, hasTeam, onChange, picker,
+    list, create, save, remove, clean, playoffWeeks, activePlayoffWeeks, validPlayoffWeeks, activeLeague, setActive, hasTeam, onChange, picker,
   };
 })();

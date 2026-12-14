@@ -15,6 +15,7 @@ from app.api.dependencies import (
     get_valuation,
 )
 from app.api.errors import ApiError
+from app.api.params import PlayoffWeeks
 from app.data.repository import PlayerRepository
 from app.models.compare import MAX_COMPARE, MIN_COMPARE, PlayerComparison
 from app.models.player import Player, PlayerOutlook, Position
@@ -23,7 +24,7 @@ from app.models.tags import PlayerTag
 from app.models.usage import PlayerUsage
 from app.services.player_profile import LocalPlayerData, build_profile
 from app.services.compare import compare
-from app.services.playoffs import playoff_schedules
+from app.services.playoffs import DEFAULT_WEEKS, playoff_schedules
 from app.services.profiles import ProfileService
 from app.services.start_sit import StartSitAdvisor
 from app.services.usage import UsageData
@@ -76,6 +77,7 @@ def compare_players(
     outlooks: dict[str, PlayerOutlook] = Depends(get_outlooks),
     stat_tags: tuple[dict[str, list[PlayerTag]], int | None] = Depends(get_stat_tags),
     advisor: StartSitAdvisor = Depends(get_start_sit_advisor),
+    playoff_span: PlayoffWeeks = None,
 ) -> PlayerComparison:
     """Two to four players side by side: rest-of-season projection, points per game (season
     and last 4), usage by week, red-zone touches, remaining schedule, tags, and injury status.
@@ -92,7 +94,7 @@ def compare_players(
             raise ApiError(404, "player_not_found", f"Player '{player_id}' not found")
         players.append(player)
     return compare(players, valuation, usage, outlooks, stat_tags[0], advisor.current_week,
-                   playoff_schedules(advisor.matchups))
+                   playoff_schedules(advisor.matchups, playoff_span or DEFAULT_WEEKS))
 
 
 @router.get("/{player_id}", response_model=Player)

@@ -108,6 +108,7 @@
     els.result.setAttribute("aria-busy", "true");
     const params = new URLSearchParams();
     for (const x of ids) params.append("ids", x);
+    params.set("playoff_weeks", (await window.LeagueStore.activePlayoffWeeks()).join("-"));
     let comparison;
     try {
       comparison = await getJson(`/players/compare?${params}`, "Couldn't compare these players");

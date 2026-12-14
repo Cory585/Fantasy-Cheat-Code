@@ -239,7 +239,10 @@
     els.list.replaceChildren(el("li", "result-empty", "Loading players…"));
     let index;
     try {
-      [state.players, index] = await Promise.all([loadPlayers(), getJson("/tags", "Couldn't load tags")]);
+      // The playoff schedule tags are for the active league's playoff weeks.
+      const weeks = await window.LeagueStore.activePlayoffWeeks();
+      [state.players, index] = await Promise.all([
+        loadPlayers(), getJson(`/tags?playoff_weeks=${weeks.join("-")}`, "Couldn't load tags")]);
     } catch (error) {
       els.list.replaceChildren(errorBlock(error, loadData, { tag: "li" }));
       return;

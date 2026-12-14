@@ -100,7 +100,7 @@ def test_draft_plan_error_has_a_retry(page):
 
 
 def test_finder_retries_loading(page):
-    failing = Failing(page, "**/tags", **SERVER_ERROR)
+    failing = Failing(page, "**/tags?*", **SERVER_ERROR)
     page.goto("/finder/")
     block = page.locator("#finder-list .error-block")
     expect(block).to_be_visible()
@@ -112,7 +112,7 @@ def test_finder_retries_loading(page):
 
 
 def test_finder_filters_keep_the_error(page):
-    failing = Failing(page, "**/tags", **SERVER_ERROR)
+    failing = Failing(page, "**/tags?*", **SERVER_ERROR)
     page.goto("/finder/")
     block = page.locator("#finder-list .error-block")
     expect(block).to_be_visible()
