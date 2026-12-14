@@ -112,9 +112,9 @@ CATALOG: list[TagDefinition] = [
     _tag("easy_schedule", "Easy schedule ahead", STATUS, EVERYONE, "One of the 5 easiest remaining schedules at his position."),
     _tag("tough_schedule", "Tough schedule ahead", STATUS, EVERYONE, "One of the 5 hardest remaining schedules at his position."),
     _tag("easy_playoffs", "Easy playoff schedule", STATUS, EVERYONE,
-         "One of the 5 easiest schedules at his position in the fantasy playoffs (weeks 15-17), with no bye."),
+         "One of the 5 easiest schedules at his position in the fantasy playoffs (your league's playoff weeks, 15-17 by default), with no bye."),
     _tag("tough_playoffs", "Tough playoff schedule", STATUS, EVERYONE,
-         "One of the 5 hardest schedules at his position in the fantasy playoffs (weeks 15-17)."),
+         "One of the 5 hardest schedules at his position in the fantasy playoffs (your league's playoff weeks, 15-17 by default)."),
 ]
 BY_KEY = {tag.key: tag for tag in CATALOG}
 ORDER = {tag.key: i for i, tag in enumerate(CATALOG)}

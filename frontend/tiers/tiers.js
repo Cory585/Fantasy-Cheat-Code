@@ -77,14 +77,7 @@
   // playoff matchups are turned on, so visitors who never use them don't touch the league store.
   let weeksRequest = null;
   function leaguePlayoffWeeks() {
-    weeksRequest ??= (async () => {
-      try {
-        const { leagues } = await Store.list();
-        return Store.playoffWeeks(Store.activeLeague(leagues) || {});
-      } catch {
-        return Store.DEFAULT_PLAYOFF_WEEKS;
-      }
-    })();
+    weeksRequest ??= Store.activePlayoffWeeks();
     return weeksRequest;
   }
   let toggles = 0; // id of the latest Show/Hide click, so a slow league lookup can't undo a later one
@@ -101,7 +94,7 @@
     for (const game of schedule.games) {
       if (!game.opponent) {
         const chip = el("span", "chip chip-hard", `W${game.week} bye`);
-      chip.append(el("span", "visually-hidden", ", no game"));
+        chip.append(el("span", "visually-hidden", ", no game"));
         chip.title = `On bye in week ${game.week}`;
         line.append(chip);
         continue;

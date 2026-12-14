@@ -282,6 +282,11 @@
       // The playoff weeks come from the active league; a slow league lookup doesn't hold up the
       // breakdown for long (the usual 15-17 are shown instead).
       await Promise.race([leaguesLoaded, new Promise((resolve) => { setTimeout(resolve, LEAGUE_WAIT_MS); })]);
+      // A lookup slower than that still sets the league's weeks: show them once it lands.
+      const requested = playoffWeeks.join("-");
+      leaguesLoaded.then(() => {
+        if (id === loading && playoffWeeks.join("-") !== requested) showTeam(team, { push: false });
+      });
       const path = `/defenses/${encodeURIComponent(team)}`;
       try {
         data = await getJson(`${path}?playoff_weeks=${playoffWeeks.join("-")}`, "Couldn't load that defense");

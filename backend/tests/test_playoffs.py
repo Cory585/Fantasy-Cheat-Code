@@ -69,7 +69,7 @@ def test_tags_band_and_bye_rule():
     assert playoff_tag(wr["D11"]) == ("easy_playoffs", "#1 easiest of 12, weeks 15-17")
     # D10 faces the 2nd most generous defense twice, but its week-16 bye makes it tough.
     assert wr["D10"].byes == [16]
-    assert playoff_tag(wr["D10"]) == ("tough_playoffs", f"#{13 - wr['D10'].rank} hardest of 12, weeks 15-17 (bye in week 16)")
+    assert playoff_tag(wr["D10"]) == ("tough_playoffs", f"#{13 - wr['D10'].rank} hardest of 12, weeks 15-17 (the bye in week 16 counts as 0 points)")
     tough = playoff_tag(wr["D00"])
     assert tough == ("tough_playoffs", "#1 hardest of 12, weeks 15-17")
     assert playoff_tag(wr["D05"]) is None  # middle of the pack
@@ -106,6 +106,35 @@ def test_tags_endpoint_lists_the_playoff_tags():
     body = client.get("/tags").json()
     keys = [t["key"] for t in body["tags"]]
     assert "easy_playoffs" in keys and "tough_playoffs" in keys
+
+
+def test_tags_and_compare_take_the_leagues_playoff_weeks():
+    app.dependency_overrides[get_matchups] = lambda: (matchups(), {"season": 2026, "weeks": [10, 18]})
+    assert client.get("/tags", params={"playoff_weeks": "14-16"}).status_code == 200
+    for route, params in (("/tags", {}), ("/players/compare", {"ids": ["a", "b"]})):
+        bad = client.get(route, params={**params, "playoff_weeks": "17-15"})
+        assert bad.status_code == 422 and bad.json()["code"] == "invalid_playoff_weeks", route
+
+
+def test_playoff_tags_follow_the_weeks_asked_for():
+    data = matchups()
+    player = Player(id="x", name="X", position=Position.WR, team="D11", ros_projection=50)
+    custom = playoff_schedules(data, (14, 16))
+    assert custom[Position.WR]["D11"].weeks == (14, 16)
+    # Week 14 has no games in the fixture, so D11 has a bye there and can't be tagged easy.
+    assert custom[Position.WR]["D11"].byes == [14]
+    assert [t.key for t in status_tags(player, None, 10, custom)] != ["easy_playoffs"]
+
+
+def test_frontend_last_week_matches_the_servers():
+    """league-store.js checks playoff weeks before sending them; its season end must match the API's."""
+    import re
+    from pathlib import Path
+
+    from app.config import REGULAR_SEASON_END_WEEK
+
+    source = (Path(__file__).resolve().parents[2] / "frontend" / "league-store.js").read_text(encoding="utf-8")
+    assert int(re.search(r"const LAST_WEEK = (\d+);", source)[1]) == REGULAR_SEASON_END_WEEK
 
 
 def test_defense_breakdown_has_playoff_weeks(tmp_path):

@@ -613,9 +613,11 @@ as 0, since a playoff bye costs a whole week; byes are also listed in `byes`.
 
 - **Tier lists**: `GET /tiers?playoff_weeks=15-17` adds `playoffs` to each player. The page's
   Playoff matchups toggle uses the active league's weeks (`?po=` in the link).
-- **Player finder tags**: "Easy playoff schedule" (top 5 at the position for weeks 15-17, with no
-  bye) and "Tough playoff schedule" (bottom 5), once there are 10+ teams to rank and until the
-  playoffs end.
+- **Player finder tags**: "Easy playoff schedule" (top 5 at the position, with no bye) and "Tough
+  playoff schedule" (bottom 5), once there are 10+ teams to rank and until the playoffs end. `/tags`
+  and `/players/compare` take `playoff_weeks` too (default 15-17); the finder and Compare send the
+  active league's. A bye counts as 0, so a team with one can rank as hard despite soft opponents:
+  its tag detail says so.
 - **Defenses**: `GET /defenses/{team}?playoff_weeks=` (default 15-17) adds `playoffs`, each week's
   game and DST model projection, or a bye (`opponent: null`).
 

@@ -54,6 +54,8 @@ def playoff_schedules(matchups: MatchupData, weeks: tuple[int, int] = DEFAULT_WE
                 teams = len(opponent_ranks) if rank else 0
                 games.append(PlayoffGame(week=week, opponent=game.opponent, home=game.home, rank=rank, teams=teams,
                                          grade=_grade(rank, teams)))
+                # An opponent with no factor (a position without defense factors, like K) is left
+                # out of the mean rather than counted as 0 the way a bye is.
                 if game.opponent in factors:
                     faced.append(factors[game.opponent])
             if any(faced):  # a team with only byes (or opponents without factors) isn't ranked
@@ -79,6 +81,6 @@ def playoff_tag(schedule: PlayoffSchedule | None) -> tuple[str, str] | None:
         return "easy_playoffs", f"#{schedule.rank} easiest of {schedule.teams}, {span}"
     if schedule.rank > schedule.teams - TAG_BAND:
         hardest = schedule.teams - schedule.rank + 1
-        bye = f" (bye in week {', '.join(map(str, schedule.byes))})" if schedule.byes else ""
+        bye = f" (the bye in week {', '.join(map(str, schedule.byes))} counts as 0 points)" if schedule.byes else ""
         return "tough_playoffs", f"#{hardest} hardest of {schedule.teams}, {span}{bye}"
     return None
