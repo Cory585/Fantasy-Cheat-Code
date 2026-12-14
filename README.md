@@ -10,7 +10,7 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Injury report | `/injuries/` | This week's injury report with players new to it first, by team, position, week, your lineup, or your flagged players |
 | Start/sit | `/start-sit/` | Picks who to start in a week with a confidence level and reasons, or sets the best lineup for any of your leagues; shows each game's weather, dome, and Vegas total, and the week's shootouts and worst weather |
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
-| Defense breakdown | `/defense/` | Ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
+| Defense breakdown | `/defense/` | The best defenses to start this week, then ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
 | This week | `/week/` | A checklist for each league: starters who might not play, empty spots, what changed since your last visit, the closest calls, and flagged players on the injury report; prints cleanly |
 | My team | `/team/` | Saves your roster and lineup spots for each league |
 | Profile | `/profile/` | Holds your leagues (up to 10): add, rename, remove, and move them to another device |
@@ -175,6 +175,7 @@ says its stats aren't available yet.
 | `GET /draft/plan?teams=12&slot=5&rounds=15` | Your picks and likely targets at each |
 | `POST /draft/live`, `GET /draft/live/{session}/events` | Follow an ESPN league's draft live (Server-Sent Events) |
 | `GET /defenses?season=2026` | Every defense with position-group ranks, points allowed, and DST points per game |
+| `GET /defenses/week?week=11` | Every defense ranked for a week by start/sit expected points, with reasons; finals and byes listed apart |
 | `GET /defenses/{team}` | One defense by position group and unit, with league ranks, fantasy points allowed, and next games' DST projections |
 | `GET /leagues`, `POST /leagues` | The leagues on a profile (`X-Profile-Key` header), and adding one |
 | `GET /leagues/{id}`, `PUT /leagues/{id}`, `DELETE /leagues/{id}` | One league: read, save (send `If-Match` with its `version` to refuse overwriting a newer save: `409 league_conflict`), remove |
