@@ -7,7 +7,7 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.e2e
 
 PAGES = ["/", "/finder/", "/draft/", "/tiers/", "/start-sit/", "/team/", "/profile/", "/player/?id=9221",
-         "/injuries/", "/flagged/", "/week/", "/compare/?p=wr1&p=wr2"]
+         "/injuries/", "/waivers/", "/flagged/", "/week/", "/compare/?p=wr1&p=wr2"]
 
 
 @pytest.mark.parametrize("path", PAGES)
@@ -161,8 +161,8 @@ def test_every_nav_tab_is_visible_without_scrolling(page, width):
     page.set_viewport_size({"width": width, "height": 800})
     page.goto("/finder/")
     links = page.locator(".nav-links a")
-    expect(links).to_have_count(11)
-    boxes = [links.nth(i).bounding_box() for i in range(11)]
+    expect(links).to_have_count(12)
+    boxes = [links.nth(i).bounding_box() for i in range(12)]
     assert all(b["x"] >= 0 and b["x"] + b["width"] <= width for b in boxes), boxes
     assert page.evaluate("document.documentElement.scrollWidth") <= width
 

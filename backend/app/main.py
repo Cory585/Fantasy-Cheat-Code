@@ -23,6 +23,7 @@ from app.api import (
     tags,
     tiers,
     trades,
+    waivers,
 )
 from app.api.errors import error_response
 from app.api.static import SiteFiles
@@ -202,6 +203,7 @@ app.include_router(flags.router)
 app.include_router(searches.router)
 app.include_router(tags.router)
 app.include_router(injuries.router)
+app.include_router(waivers.router)
 
 
 @app.get("/health", tags=["meta"])

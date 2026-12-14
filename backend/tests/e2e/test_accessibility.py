@@ -8,7 +8,7 @@ from playwright.sync_api import expect
 pytestmark = pytest.mark.e2e
 
 PAGES = ["/", "/finder/", "/draft/", "/tiers/", "/start-sit/", "/team/", "/profile/", "/defense/",
-         "/injuries/", "/flagged/", "/week/", "/compare/?p=wr1&p=wr2",
+         "/injuries/", "/waivers/", "/flagged/", "/week/", "/compare/?p=wr1&p=wr2",
          "/player/?id=9221", "/no-such-page"]
 
 
