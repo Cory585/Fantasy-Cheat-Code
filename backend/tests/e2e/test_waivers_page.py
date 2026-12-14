@@ -24,7 +24,7 @@ def test_pickups_leave_out_rostered_players_and_suggest_a_drop(page):
     ids = rows.evaluate_all("rows => rows.map(r => r.dataset.player)")
     assert not {"qb1", "rb1", "wr1", "wr2", "wr3"} & set(ids)
     expect(rows.first.locator(".waiver-rank")).to_have_text("1")
-    expect(page.locator("#pickups-note")).to_contain_text("5 rostered players from your leagues left out.")
+    expect(page.locator("#pickups-note")).to_contain_text("5 rostered players from Home left out.")
     # wr2 and wr3 sit; wr3 has less value, and wr2 alone covers wr1's week-6 bye.
     expect(page.locator("#waiver-drop")).to_be_visible()
     expect(page.locator("#drop-heading")).to_have_text("Drop to make room in Home")

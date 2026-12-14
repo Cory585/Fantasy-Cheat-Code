@@ -629,7 +629,9 @@ no longer pass the rules reads as the defaults.
 ## Waiver wire
 
 `GET /waivers` (and the page at `/waivers/`) ranks pickups for a profile (`X-Profile-Key`):
-players on none of its leagues' rosters, from `app/services/waivers.py`.
+players not on the chosen `league`'s roster (on none of the profile's rosters without one), from
+`app/services/waivers.py`. Other teams' rosters aren't known, so the answer carries a warning that
+some candidates may already be owned.
 
 | Parameter | Default | Notes |
 |---|---|---|

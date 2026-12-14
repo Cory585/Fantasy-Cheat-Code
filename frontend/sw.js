@@ -25,7 +25,8 @@ const SHELL = [
 // Public GET endpoints whose last answer is worth showing offline.
 const PUBLIC_DATA = ["/players", "/tags", "/tiers", "/injuries", "/meta", "/defenses", "/defenses/week"];
 // Never saved: profile data and live connections.
-const PRIVATE = ["/leagues", "/flags", "/searches", "/waivers", "/draft/live", "/start-sit/lineup"];
+// (/waivers is the page too, which is saved: its API calls carry X-Profile-Key, which is enough.)
+const PRIVATE = ["/leagues", "/flags", "/searches", "/draft/live", "/start-sit/lineup"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
