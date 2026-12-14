@@ -300,7 +300,9 @@ class LeagueDefenses:
         summaries = sorted((self.summary(team) for team in self.teams), key=lambda s: (s.overall_rank, s.team))
         return DefenseLeague(season=self.season, through_week=self.through_week, teams=summaries)
 
-    def breakdown(self, team: str, upcoming: list[UpcomingGame] | None = None) -> DefenseBreakdown:
+    def breakdown(self, team: str, upcoming: list[UpcomingGame] | None = None,
+                  playoffs: list[UpcomingGame] | None = None,
+                  playoff_weeks: tuple[int, int] | None = None) -> DefenseBreakdown:
         n = len(self.teams)
         groups = []
         for group in GROUPS:
@@ -331,30 +333,46 @@ class LeagueDefenses:
                                   rank=rank(self.fantasy_pg[pos], team, lower_is_better=True), teams=n)
                    for pos in FANTASY_POSITIONS]
         return DefenseBreakdown(season=self.season, through_week=self.through_week, summary=self.summary(team),
-                                groups=groups, units=units, fantasy_allowed=fantasy, upcoming=upcoming or [])
+                                groups=groups, units=units, fantasy_allowed=fantasy, upcoming=upcoming or [],
+                                playoff_weeks=playoff_weeks, playoffs=playoffs or [])
+
+
+def _game(matchups, team: str, week: int) -> UpcomingGame:
+    """The team's game in a week with the DST model's projection and its rank among that week's
+    defenses (when the model is trained), or a bye."""
+    game = matchups.schedule.get(team, {}).get(week)
+    if game is None:
+        return UpcomingGame(week=week)
+    dst = matchups.team_models.dst
+    estimate = dst.get(team, {}).get(week)
+    week_points = {t: by_week[week].points for t, by_week in dst.items() if week in by_week}
+    return UpcomingGame(
+        week=week, opponent=game.opponent, home=game.home, played=game.played,
+        projection=estimate.points if estimate else None,
+        rank=rank(week_points, team) if estimate else None,
+        teams=len(week_points) if estimate else 0,
+        factors=list(estimate.factors) if estimate else [],
+    )
 
 
 def upcoming_games(matchups, team: str, from_week: int, count: int = UPCOMING_GAMES) -> list[UpcomingGame]:
-    """The team's next games from `from_week`, with the DST model's projection and its rank among
-    that week's defenses (when the model is trained)."""
-    dst = matchups.team_models.dst
+    """The team's next unplayed games from `from_week` (see `_game`)."""
     games = []
     for week in sorted(w for w in matchups.schedule.get(team, {}) if w >= from_week):
-        game = matchups.schedule[team][week]
-        if game.played:
+        if matchups.schedule[team][week].played:
             continue
-        estimate = dst.get(team, {}).get(week)
-        week_points = {t: by_week[week].points for t, by_week in dst.items() if week in by_week}
-        games.append(UpcomingGame(
-            week=week, opponent=game.opponent, home=game.home,
-            projection=estimate.points if estimate else None,
-            rank=rank(week_points, team) if estimate else None,
-            teams=len(week_points) if estimate else 0,
-            factors=list(estimate.factors) if estimate else [],
-        ))
+        games.append(_game(matchups, team, week))
         if len(games) == count:
             break
     return games
+
+
+def playoff_games(matchups, team: str, weeks: tuple[int, int]) -> list[UpcomingGame]:
+    """Every fantasy playoff week for the team, byes included (see `_game`). Empty without the
+    team in the schedule."""
+    if team not in matchups.schedule:
+        return []
+    return [_game(matchups, team, week) for week in range(weeks[0], weeks[1] + 1)]
 
 
 class DefenseBreakdowns:

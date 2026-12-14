@@ -21,7 +21,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from app.models.flags import Flag
-from app.models.league import League
+from app.models.league import League, LeagueSettings
 from app.models.searches import SavedSearch, SearchFilters
 
 SCHEMA = """
@@ -33,7 +33,8 @@ CREATE TABLE IF NOT EXISTS leagues (
     roster      TEXT NOT NULL,      -- JSON [player id]
     created_at  REAL NOT NULL,      -- unix time
     updated_at  REAL NOT NULL,
-    version     INTEGER NOT NULL DEFAULT 1  -- goes up by one with each save
+    version     INTEGER NOT NULL DEFAULT 1, -- goes up by one with each save
+    settings    TEXT                        -- JSON LeagueSettings; NULL = the defaults
 );
 CREATE INDEX IF NOT EXISTS leagues_by_owner ON leagues (owner, created_at);
 -- Players flagged on a profile: waiver targets to keep an eye on (see app/api/flags.py).
@@ -94,13 +95,26 @@ def _iso(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _settings(text: str | None) -> LeagueSettings:
+    """A league's settings. Settings saved under rules that have since got stricter read as the
+    defaults, not as they were saved: pages send settings back with each save, so an echoed
+    invalid value would make every later save of the league fail."""
+    if not text:
+        return LeagueSettings()
+    try:
+        return LeagueSettings.model_validate_json(text)
+    except ValidationError:
+        return LeagueSettings()
+
+
 def _league(row) -> League:
-    league_id, name, slots, roster, created, updated, version = row
+    league_id, name, slots, roster, created, updated, settings, version = row
     return League(id=league_id, name=name, slots=json.loads(slots), roster=json.loads(roster),
-                  created=_iso(created), updated=_iso(updated), version=version)
+                  settings=_settings(settings), created=_iso(created), updated=_iso(updated), version=version)
 
 
-COLUMNS = "id, name, slots, roster, created_at, updated_at, version"
+# `version` stays last: `update` reads it as the row's final column.
+COLUMNS = "id, name, slots, roster, created_at, updated_at, settings, version"
 SEARCH_COLUMNS = "id, name, filters, players, created_at, updated_at"
 
 
@@ -119,6 +133,10 @@ def _search(row) -> SavedSearch:
     return SavedSearch(
         id=search_id, name=name, filters=_search_filters(filters), players=json.loads(players),
         created=_iso(created), updated=_iso(updated))
+
+
+def _settings_json(settings: LeagueSettings | None) -> str | None:
+    return settings.model_dump_json() if settings is not None else None
 
 
 def _add_column(conn: sqlite3.Connection, sql: str) -> None:
@@ -140,6 +158,7 @@ def migrate(conn: sqlite3.Connection) -> None:
     """Brings a database made by an older version of the site up to the current SCHEMA."""
     add_version_column(conn)
     _add_column(conn, "ALTER TABLE flags ADD COLUMN note TEXT")
+    _add_column(conn, "ALTER TABLE leagues ADD COLUMN settings TEXT")
 
 
 class LeagueStore:
@@ -197,7 +216,8 @@ class LeagueStore:
             f"SELECT {COLUMNS} FROM leagues WHERE owner = ? AND id = ?", (owner, league_id)).fetchone())  # noqa: S608 - COLUMNS is a constant
         return _league(row) if row else None
 
-    def create(self, owner: str, name: str, slots: dict[str, int], roster: list[str], limit: int) -> League:
+    def create(self, owner: str, name: str, slots: dict[str, int], roster: list[str], limit: int,
+               settings: LeagueSettings | None = None) -> League:
         """Adds a league. The count and the insert share a transaction, so two requests at
         once can't both slip in under the limit."""
 
@@ -210,16 +230,18 @@ class LeagueStore:
                 raise StoreFull
             now = time.time()
             league_id = secrets.token_urlsafe(9)
-            conn.execute("INSERT INTO leagues (id, owner, name, slots, roster, created_at, updated_at) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                         (league_id, owner, name, json.dumps(slots), json.dumps(roster), now, now))
+            conn.execute("INSERT INTO leagues (id, owner, name, slots, roster, settings, created_at, updated_at) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                         (league_id, owner, name, json.dumps(slots), json.dumps(roster),
+                          _settings_json(settings), now, now))
             return conn.execute(f"SELECT {COLUMNS} FROM leagues WHERE id = ?", (league_id,)).fetchone()  # noqa: S608 - COLUMNS is a constant
 
         return _league(self._run(work))
 
     def update(self, owner: str, league_id: str, name: str, slots: dict[str, int], roster: list[str],
-               expected_version: int | None = None) -> League | None:
-        """Replaces a league (None if it isn't on the profile). With `expected_version`, the save
+               expected_version: int | None = None, settings: LeagueSettings | None = None) -> League | None:
+        """Replaces a league (None if it isn't on the profile); `settings` of None keeps the
+        league's current settings. With `expected_version`, the save
         only goes through if the league is still at that version; otherwise it raises
         `LeagueConflict` with the current league. The check and the write share a transaction."""
 
@@ -231,9 +253,10 @@ class LeagueStore:
             if expected_version is not None and current[-1] != expected_version:
                 raise LeagueConflict(_league(current))
             conn.execute(
-                "UPDATE leagues SET name = ?, slots = ?, roster = ?, updated_at = ?, version = version + 1 "
-                "WHERE owner = ? AND id = ?",
-                (name, json.dumps(slots), json.dumps(roster), time.time(), owner, league_id))
+                "UPDATE leagues SET name = ?, slots = ?, roster = ?, settings = COALESCE(?, settings), "
+                "updated_at = ?, version = version + 1 WHERE owner = ? AND id = ?",
+                (name, json.dumps(slots), json.dumps(roster), _settings_json(settings), time.time(),
+                 owner, league_id))
             return conn.execute(f"SELECT {COLUMNS} FROM leagues WHERE id = ?", (league_id,)).fetchone()  # noqa: S608 - COLUMNS is a constant
 
         row = self._run(work)

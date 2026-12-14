@@ -12,11 +12,11 @@ Fantasy football tools built on free public data from Sleeper, ESPN, and nflvers
 | Draft masterclass | `/draft/` | Lays out your snake-draft picks and who's likely available at each, warns when a position's best tier is about to run dry, and follows an ESPN draft live as picks are made |
 | Defense breakdown | `/defense/` | The best defenses to start this week, then ranks each defense's line, linebackers, corners, and safeties against the league, with unit results, fantasy points allowed by position, and upcoming DST projections |
 | This week | `/week/` | A checklist for each league: starters who might not play, empty spots, what changed since your last visit, the closest calls, and flagged players on the injury report; prints cleanly |
-| My team | `/team/` | Saves your roster and lineup spots for each league |
+| My team | `/team/` | Saves your roster, lineup spots, and fantasy playoff weeks for each league |
 | Profile | `/profile/` | Holds your leagues (up to 10): add, rename, remove, and move them to another device |
 | Player profiles | `/player/?id=…` | Bio, NFL and college stats, combine results, and this season's usage by week (snap, target, and carry share, red-zone touches, points) |
 | Compare players | `/compare/?p=…&p=…` | Two to four players side by side: projection, points per game, red-zone touches, schedule, tags, and weekly usage charts, with the best in each row marked |
-| Tier lists | `/tiers/` | Groups each position (or flex) into tiers where projected points drop sharply, for this week or the rest of the season |
+| Tier lists | `/tiers/` | Groups each position (or flex) into tiers where projected points drop sharply, for this week or the rest of the season, with each player's fantasy playoff matchups |
 
 Across the site:
 
@@ -171,7 +171,7 @@ says its stats aren't available yet.
 | `GET /start-sit?player=7564&player=6794&week=11` | Who to start, with confidence and reasons |
 | `GET /start-sit/environment?week=11` | The week's games by Vegas total and by weather (wind, rain, snow) |
 | `POST /start-sit/lineup` | Best lineup from a roster for a week |
-| `GET /tiers?position=RB&horizon=week` | Players at a position (or FLEX) grouped into tiers |
+| `GET /tiers?position=RB&horizon=week` | Players at a position (or FLEX) grouped into tiers (`&playoff_weeks=15-17` adds playoff schedules) |
 | `GET /draft/plan?teams=12&slot=5&rounds=15` | Your picks and likely targets at each |
 | `POST /draft/live`, `GET /draft/live/{session}/events` | Follow an ESPN league's draft live (Server-Sent Events) |
 | `GET /defenses?season=2026` | Every defense with position-group ranks, points allowed, and DST points per game |

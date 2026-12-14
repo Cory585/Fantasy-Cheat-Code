@@ -61,7 +61,7 @@ def list_leagues(owner: Owner, store: Store) -> LeagueList:
 def create_league(body: LeagueInput, owner: Owner, store: Store, response: Response) -> League:
     """Add a league. A profile holds at most MAX_LEAGUES (10); past that it's a 409."""
     try:
-        return _tag(store.create(owner, body.name, body.full_slots(), body.roster, MAX_LEAGUES), response)
+        return _tag(store.create(owner, body.name, body.full_slots(), body.roster, MAX_LEAGUES, body.settings), response)
     except LeagueLimitReached as error:
         raise ApiError(409, "league_limit",
                        f"A profile can hold up to {MAX_LEAGUES} leagues. Remove one to add another.") from error
@@ -85,11 +85,12 @@ def get_league(league_id: LeagueId, owner: Owner, store: Store, response: Respon
 @router.put("/{league_id}", response_model=League, responses={409: {"description": "Saved elsewhere since If-Match"}})
 def save_league(league_id: LeagueId, body: LeagueInput, owner: Owner, store: Store, response: Response,
                 version: Annotated[int | None, Depends(expected_version)] = None):
-    """Replace a league's name, lineup spots, and roster. With `If-Match: "<version>"`, only if
+    """Replace a league's name, lineup spots, and roster (and its settings, when sent). With `If-Match: "<version>"`, only if
     nobody has saved it since that version: otherwise a 409 whose body includes the current
     league (`league`), so the client can show it instead."""
     try:
-        league = store.update(owner, league_id, body.name, body.full_slots(), body.roster, expected_version=version)
+        league = store.update(owner, league_id, body.name, body.full_slots(), body.roster, expected_version=version,
+                              settings=body.settings)
     except LeagueConflict as conflict:
         current = conflict.current
         return JSONResponse(
