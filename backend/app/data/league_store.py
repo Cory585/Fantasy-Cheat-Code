@@ -192,9 +192,10 @@ def migrate(conn: sqlite3.Connection) -> None:
 
 class LeagueStore:
     def __init__(self, path: Path, max_total: int = 100_000, max_flags_total: int = 1_000_000,
-                 max_searches_total: int = 200_000):
+                 max_searches_total: int = 200_000, max_mates_total: int = 500_000):
         self._path = path
         self._max_total = max_total
+        self._max_mates_total = max_mates_total
         self._max_flags_total = max_flags_total
         self._max_searches_total = max_searches_total
         # Flags across every profile, counted once and then kept up to date with each change
@@ -300,13 +301,20 @@ class LeagueStore:
 
     # ---------- Imported leagues ----------
 
-    def import_league(self, owner: str, league_id: str, name: str, slots: dict[str, int], roster: list[str],
-                      settings: LeagueSettings, imported: LeagueImport, mates: list[LeagueMate],
+    def import_league(self, owner: str, league_id: str, first_name: str, slots: dict[str, int] | None,
+                      roster: list[str], settings: dict, imported: LeagueImport, mates: list[LeagueMate],
                       expected_version: int | None = None) -> League | None:
-        """Saves an import: the league's name, lineup spots, roster, settings, and where it came
-        from, and every team's roster in place of the last import's. One transaction, with the
-        same version check (and `LeagueConflict`) as `update`; None if the league isn't on the
-        profile."""
+        """Saves an import: the league's roster, where it came from, and every team's roster in
+        place of the last import's. One transaction, with the same version check (and
+        `LeagueConflict`) as `update`; None if the league isn't on the profile.
+
+        What the import leaves alone is read inside the transaction, not before it (the provider
+        can take seconds to answer, and a save in between must not be undone): `settings` holds
+        only the settings the provider has, applied over the league's current ones; `slots` of
+        None keeps the league's lineup spots; `first_name` names a league never imported before
+        and a rename sticks after that.
+
+        Raises `StoreFull` when the saved teams across all profiles would pass the limit."""
 
         def work(conn):
             current = conn.execute(
@@ -315,11 +323,17 @@ class LeagueStore:
                 return None
             if expected_version is not None and current[-1] != expected_version:
                 raise LeagueConflict(_league(current))
+            (others,) = conn.execute("SELECT COUNT(*) FROM league_mates WHERE league_id != ?", (league_id,)).fetchone()
+            if others + len(mates) > self._max_mates_total:
+                raise StoreFull
+            league = _league(current)
+            merged = LeagueSettings.model_validate({**league.settings.model_dump(), **settings})
             conn.execute(
                 "UPDATE leagues SET name = ?, slots = ?, roster = ?, settings = ?, imported = ?, "
                 "updated_at = ?, version = version + 1 WHERE owner = ? AND id = ?",
-                (name, json.dumps(slots), json.dumps(roster), settings.model_dump_json(),
-                 imported.model_dump_json(), time.time(), owner, league_id))
+                (first_name if league.imported is None else league.name,
+                 json.dumps(league.slots if slots is None else slots), json.dumps(roster),
+                 merged.model_dump_json(), imported.model_dump_json(), time.time(), owner, league_id))
             conn.execute("DELETE FROM league_mates WHERE owner = ? AND league_id = ?", (owner, league_id))
             conn.executemany(
                 "INSERT INTO league_mates (league_id, owner, team_id, name, manager, roster, waiver, mine) "

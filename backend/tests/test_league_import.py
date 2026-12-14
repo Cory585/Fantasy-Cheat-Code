@@ -491,3 +491,63 @@ def test_another_profile_cant_import_into_or_read_a_league():
     assert client.get(f"/leagues/{league['id']}/mates", headers=other).status_code == 404
     mine = client.get(f"/leagues/{league['id']}/mates", headers=h).json()["teams"]
     assert mine[0]["id"] == "1" and mine[0]["mine"]
+
+
+def saved_import(**extra):
+    from app.models.league import LeagueImport
+
+    return LeagueImport(provider="sleeper", league_id="1", season=2026, team_id="1", team_name="Me",
+                        league_name="Their league", synced="2026-01-01T00:00:00Z", **extra)
+
+
+def mate(team_id, mine=False):
+    from app.models.league_import import LeagueMate
+
+    return LeagueMate(id=team_id, name=f"Team {team_id}", roster=["qb1"], mine=mine)
+
+
+def test_an_import_leaves_alone_what_the_provider_doesnt_have_as_the_league_is_when_saved(tmp_path):
+    """The provider is read before the import is saved; a save made meanwhile must survive it."""
+    from app.models.league import LeagueSettings
+
+    store = LeagueStore(tmp_path / "merge.db")
+    league = store.create("owner", "Mine", {"WR": 3}, ["wr1"], limit=10)
+    # Another tab saves new playoff weeks while the provider is still being read.
+    store.update("owner", league.id, "Mine", {"WR": 3}, ["wr1"], settings=LeagueSettings(playoff_weeks=(14, 16)))
+    saved = store.import_league("owner", league.id, "Their league", None, ["qb1"], {"scoring": "ppr", "teams": 10},
+                                saved_import(), [mate("1", mine=True)])
+    assert saved.settings.playoff_weeks == (14, 16)  # not undone
+    assert (saved.settings.scoring, saved.settings.teams) == (ScoringFormat.PPR, 10)
+    assert saved.slots["WR"] == 3 and saved.roster == ["qb1"]  # slots=None keeps the league's spots
+    assert saved.name == "Their league"  # the first import names it...
+    store.update("owner", league.id, "Renamed", saved.slots, saved.roster)
+    again = store.import_league("owner", league.id, "Their league", {"QB": 1}, ["qb1"], {}, saved_import(), [])
+    assert again.name == "Renamed" and again.slots["QB"] == 1  # ...and a rename sticks
+
+
+def test_saved_teams_are_capped_across_profiles(tmp_path):
+    from app.data.league_store import StoreFull
+
+    store = LeagueStore(tmp_path / "cap.db", max_mates_total=3)
+    first = store.create("a", "One", {}, [], limit=10)
+    second = store.create("b", "Two", {}, [], limit=10)
+    store.import_league("a", first.id, "One", None, [], {}, saved_import(), [mate("1"), mate("2")])
+    with pytest.raises(StoreFull):
+        store.import_league("b", second.id, "Two", None, [], {}, saved_import(), [mate("1"), mate("2")])
+    assert store.get("b", second.id).imported is None and store.list_mates("b", second.id) == []
+    # Syncing the first league again replaces its teams, so it doesn't count against itself.
+    store.import_league("a", first.id, "One", None, [], {}, saved_import(), [mate("1"), mate("2"), mate("3")])
+    assert len(store.list_mates("a", first.id)) == 3
+
+
+def test_a_full_store_answers_503_not_a_half_import(tmp_path):
+    store = LeagueStore(tmp_path / "full.db", max_mates_total=1)
+    app.dependency_overrides[get_league_store] = lambda: store
+    reader, _, _ = importer(sleeper_routes())
+    use(reader)
+    h = headers()
+    league = new_league(h)
+    resp = client.post(f"/leagues/{league['id']}/import", headers=h,
+                       json={"provider": "sleeper", "league_id": SLEEPER_ID, "team_id": "1"})
+    assert resp.status_code == 503 and resp.json()["code"] == "leagues_full"
+    assert client.get(f"/leagues/{league['id']}", headers=h).json()["imported"] is None

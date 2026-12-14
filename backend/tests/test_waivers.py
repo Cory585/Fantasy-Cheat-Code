@@ -218,3 +218,30 @@ def test_service_worker_saves_every_page_it_precaches():
     assert private and shell
     clashes = [path for path in shell for prefix in private if path == prefix or path.startswith(prefix + "/")]
     assert not clashes, f"PRIVATE prefixes catch these precached files: {clashes}"
+
+
+def test_an_imported_league_sets_the_size_and_leaves_out_every_team_in_it():
+    from app.api.dependencies import get_league_store
+    from app.data.league_store import owner_for
+    from app.models.league import LeagueImport
+    from app.models.league_import import LeagueMate
+
+    use()
+    headers = key_headers()
+    league = client.post("/leagues", headers=headers, json={"name": "Home", "roster": ["mine"]}).json()
+    # What an import of a 10-team league saves: its size, and the other team's roster.
+    store = app.dependency_overrides[get_league_store]()
+    store.import_league(
+        owner_for(headers["X-Profile-Key"]), league["id"], "Home", None, ["mine"], {"teams": 10},
+        LeagueImport(provider="sleeper", league_id="1", season=2026, team_id="1", team_name="Me",
+                     league_name="Home", synced="2026-01-01T00:00:00Z"),
+        [LeagueMate(id="1", name="Me", roster=["mine"], mine=True),
+         LeagueMate(id="2", name="Them", roster=["solid", "riser"], mine=False)])
+    body = client.get("/waivers", headers=headers, params={"league": league["id"]}).json()
+    ids = [c["player"]["id"] for c in body["candidates"]]
+    assert body["teams"] == 10  # the league's size, not the default 12
+    assert not {"mine", "solid", "riser"} & set(ids) and "backup" in ids
+    assert not any("Availability isn't checked" in w for w in body["warnings"])  # it was checked
+    # A size asked for still wins.
+    assert client.get("/waivers", headers=headers, params={"league": league["id"], "teams": 8}).json()["teams"] == 8
+

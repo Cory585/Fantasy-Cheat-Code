@@ -556,7 +556,12 @@ have. A league whose scoring leaves receptions out is standard. `waiver_position
 FAAB league (Sleeper's `waiver_type` 2, ESPN's acquisition budget). ESPN playoff weeks follow
 the league's matchup periods, so two-week matchups come out right. Lineup spots map to ours where they fit: two-position
 flexes become FLEX, OP and SUPER_FLEX become SUPERFLEX, and IDP, bench, IR, and taxi spots are
-left out. Teams go in a `league_mates` table, scoped to the profile and removed with the league.
+left out. Teams go in a `league_mates` table, scoped to the profile and removed with the league, and
+capped across all profiles (`max_mates_total`, 500,000 teams; past it an import is a `503 leagues_full`).
+The import applies its settings, lineup spots, and name rule to the league as it is when saved, not
+as it was before the provider was read, so a save made meanwhile isn't undone. An imported league
+also feeds `/waivers`: its team count is the default league size, and every saved team's roster is
+left out as owned (the availability warning goes away).
 
 Import errors: `403 espn_private_league`, `404 sleeper_league_not_found` /
 `espn_league_not_found` / `sleeper_user_not_found` / `import_team_not_found` (a `team_id` not in

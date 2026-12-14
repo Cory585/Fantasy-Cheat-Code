@@ -214,29 +214,47 @@ def parse_espn(data: dict, league_id: str, season: int) -> SourceLeague:
 # ---------- Matching ----------
 
 
-def match_players(team: SourceTeam, players: list[Player]) -> tuple[list[str], list[UnmatchedPlayer]]:
-    """Our ids for the team's players, and the players left off: those we don't have, and any
-    past MAX_ROSTER (`reason="roster_full"`)."""
-    by_id = {p.id: p for p in players}
-    by_espn = {p.espn_id: p for p in players if p.espn_id is not None}
-    defenses = {p.team: p for p in players if p.position == Position.DST and p.team}
-    ids: list[str] = []
-    unmatched = []
-    full = []
-    for source in team.players:
-        player = by_espn.get(source.espn_id) if source.espn_id is not None else by_id.get(source.provider_id)
-        if player is None and source.position == "DST" and source.team:
-            player = defenses.get(source.team)
-        if player is None:
-            unmatched.append(UnmatchedPlayer(provider_id=source.provider_id, name=source.name,
-                                             position=source.position, team=source.team))
-        elif player.id not in ids:
-            if len(ids) < MAX_ROSTER:
-                ids.append(player.id)
+class PlayerIndex:
+    """Our player pool keyed the ways providers name players. Built once per import, then used
+    for every team in the league."""
+
+    def __init__(self, players: Iterable[Player]):
+        players = list(players)
+        self._by_id = {p.id: p for p in players}
+        self._by_espn = {p.espn_id: p for p in players if p.espn_id is not None}
+        self._defenses = {p.team: p for p in players if p.position == Position.DST and p.team}
+
+    def match(self, team: SourceTeam) -> tuple[list[str], list[UnmatchedPlayer]]:
+        """Our ids for the team's players, and the players left off: those we don't have, and any
+        past MAX_ROSTER (`reason="roster_full"`)."""
+        ids: list[str] = []
+        seen: set[str] = set()
+        unmatched = []
+        full = []
+        for source in team.players:
+            if source.espn_id is not None:
+                player = self._by_espn.get(source.espn_id)
             else:
-                full.append(UnmatchedPlayer(provider_id=source.provider_id, name=player.name,
-                                            position=player.position.value, team=player.team, reason="roster_full"))
-    return ids, unmatched + full
+                player = self._by_id.get(source.provider_id)
+            if player is None and source.position == "DST" and source.team:
+                player = self._defenses.get(source.team)
+            if player is None:
+                unmatched.append(UnmatchedPlayer(provider_id=source.provider_id, name=source.name,
+                                                 position=source.position, team=source.team))
+            elif player.id not in seen:
+                if len(ids) < MAX_ROSTER:
+                    ids.append(player.id)
+                    seen.add(player.id)
+                else:
+                    full.append(UnmatchedPlayer(provider_id=source.provider_id, name=player.name,
+                                                position=player.position.value, team=player.team,
+                                                reason="roster_full"))
+        return ids, unmatched + full
+
+
+def match_players(team: SourceTeam, players: Iterable[Player] | PlayerIndex) -> tuple[list[str], list[UnmatchedPlayer]]:
+    """`PlayerIndex.match` for one team; pass a `PlayerIndex` when matching several."""
+    return (players if isinstance(players, PlayerIndex) else PlayerIndex(players)).match(team)
 
 
 def league_name(source: SourceLeague) -> str:

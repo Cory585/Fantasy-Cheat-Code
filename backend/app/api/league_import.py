@@ -11,8 +11,10 @@ availability and trade partners. Its first import also names the league after th
 provider's. Your players we don't have (or past the 40-player limit) are listed in
 `unmatched`, never silently dropped; other teams' rosters keep only the players we have.
 
-Every route needs the profile key (`X-Profile-Key`), so reading the providers isn't open to
-anyone.
+Every route needs the profile key (`X-Profile-Key`). The browser makes its own key, so this
+isn't a login: it keeps other sites from sending these requests (a custom header can't come from
+a form or image tag). What limits use of the server as a window onto Sleeper and ESPN is the
+per-client rate limit below.
 
 ESPN's private leagues need the `espn_s2` and `SWID` cookies. They're sent to ESPN for that
 one request and never stored or logged, so syncing a private league again asks for them
@@ -33,7 +35,7 @@ from app.api.errors import ApiError
 from app.api.leagues import LeagueId, conflict_response, expected_version, league_not_found, tag_version
 from app.api.profile_key import Owner, Store, store_unavailable
 from app.config import settings
-from app.data.league_store import LeagueConflict, LeagueStoreError
+from app.data.league_store import LeagueConflict, LeagueStoreError, StoreFull
 from app.data.repository import PlayerRepository
 from app.models.league import LeagueImport
 from app.models.league_import import (
@@ -54,6 +56,7 @@ from app.services.league_import import (
     ImportPrivate,
     ImportUnavailable,
     LeagueImporter,
+    PlayerIndex,
     league_name,
     match_players,
 )
@@ -93,7 +96,8 @@ def _read(importer: LeagueImporter, source: ImportSource) -> SourceLeague:
 
 @router.post("/import/sleeper-leagues", response_model=SleeperLeagues)
 def sleeper_leagues(body: SleeperLookup, owner: Owner, importer: Importer) -> SleeperLeagues:
-    """A Sleeper user's NFL leagues in a season (the current one by default)."""
+    """A Sleeper user's NFL leagues in a season (the current one by default). `owner` is here
+    for the profile-key requirement only (see the module docstring)."""
     try:
         return importer.sleeper_leagues(body.username, _season(body.season))
     except ImportNotFound:
@@ -119,43 +123,44 @@ def import_league(league_id: LeagueId, body: ImportRequest, owner: Owner, store:
                   version: Annotated[int | None, Depends(expected_version)] = None):
     """Import your team (`team_id`, from the preview) into the league, or sync it again."""
     try:
-        current = store.get(owner, league_id)
+        exists = store.get(owner, league_id) is not None  # checked first: no provider read for a missing league
     except LeagueStoreError as error:
         raise store_unavailable(error) from error
-    if current is None:
+    if not exists:
         raise league_not_found()
     source = _read(importer, body)
     mine = next((t for t in source.teams if t.id == body.team_id), None)
     if mine is None:
         raise ApiError(404, "import_team_not_found", "That team isn't in the league. Pick one from its teams.")
 
-    pool = players.list()
-    roster, unmatched = match_players(mine, pool)
+    index = PlayerIndex(players.list())  # built once for every team
+    roster, unmatched = match_players(mine, index)
     # Your team always, then the others up to the most a league can have.
     kept = [mine] + [t for t in source.teams if t is not mine][:MAX_TEAMS - 1]
-    mates = [LeagueMate(id=t.id, name=t.name, owner=t.owner, roster=match_players(t, pool)[0],
+    mates = [LeagueMate(id=t.id, name=t.name, owner=t.owner, roster=match_players(t, index)[0],
                         waiver_position=t.waiver_position, mine=t is mine)
              for t in kept]
-    old = current.settings
-    teams = len(source.teams) if 2 <= len(source.teams) <= MAX_TEAMS else old.teams
-    new_settings = old.model_copy(update={
-        "playoff_weeks": source.playoff_weeks or old.playoff_weeks,
-        "scoring": source.scoring or old.scoring,
-        "teams": teams,
-    })
+    # Only what the provider has: the store applies it over the league's settings as they are
+    # when the import is saved, not as they were before the provider was read.
+    provided = {
+        "playoff_weeks": source.playoff_weeks,
+        "scoring": source.scoring,
+        "teams": len(source.teams) if 2 <= len(source.teams) <= MAX_TEAMS else None,
+    }
+    settings = {key: value for key, value in provided.items() if value is not None}
     imported = LeagueImport(
         provider=source.provider, league_id=source.league_id, season=source.season, team_id=mine.id,
         team_name=mine.name, league_name=source.name,
         synced=datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"), unmatched=unmatched)
-    # A league with no lineup spots we know (all IDP, say) keeps its own.
-    slots = source.slots if any(source.slots.values()) else current.slots
-    # The first import names the league after the provider's; after that, a rename sticks.
-    name = league_name(source) if current.imported is None else current.name
+    # A league with no lineup spots we know (all IDP, say) keeps its own (None).
+    slots = source.slots if any(source.slots.values()) else None
     try:
-        league = store.import_league(owner, league_id, name, slots, roster, new_settings, imported, mates,
-                                     expected_version=version)
+        league = store.import_league(owner, league_id, league_name(source), slots, roster, settings, imported,
+                                     mates, expected_version=version)
     except LeagueConflict as conflict:
         return conflict_response(conflict.current)
+    except StoreFull as error:
+        raise ApiError(503, "leagues_full", "The server can't hold any more imported leagues right now.") from error
     except LeagueStoreError as error:
         raise store_unavailable(error) from error
     if league is None:
