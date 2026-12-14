@@ -78,4 +78,3 @@ def tiers(
             for row in tier.players:
                 row.playoffs = schedules.get(row.position, {}).get(row.team)
     return result
-

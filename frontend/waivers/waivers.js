@@ -183,10 +183,12 @@
       els.list.replaceChildren(el("li", "roster-empty", text));
     }
     const report = state.report;
+    const league = state.leagues.find((l) => l.id === report.league_id);
+    const where = league ? league.name : "your leagues";
     const excluded = state.leaguesFailed
       ? "Your leagues couldn't be loaded, so rostered players aren't left out. Reload to try again."
       : report.excluded
-      ? `${plural(report.excluded, "rostered player")} from your leagues left out.`
+      ? `${plural(report.excluded, "rostered player")} from ${where} left out.`
       : "None of your leagues has a roster yet, so nobody is left out. Add your team on My team.";
     els.note.textContent = [excluded, ...report.warnings].join(" ");
     const when = report.horizon === "week" ? `week ${report.week}` : `the rest of the season from week ${report.week}`;

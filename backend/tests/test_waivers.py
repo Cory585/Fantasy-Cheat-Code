@@ -170,8 +170,12 @@ def test_endpoint_excludes_the_profiles_rosters_and_suggests_a_drop():
     assert resp.status_code == 200
     body = resp.json()
     ids = [c["player"]["id"] for c in body["candidates"]]
-    assert not {"mine", "bench1", "bench2", "solid"} & set(ids)
-    assert body["excluded"] == 4 and body["league_id"] == league["id"] and body["teams"] == 4
+    # Only the chosen league's roster is off the wire: "solid" is on the Work team, not Home's.
+    assert not {"mine", "bench1", "bench2"} & set(ids) and "solid" in ids
+    assert body["excluded"] == 3 and body["league_id"] == league["id"] and body["teams"] == 4
+    assert any("Availability isn't checked" in w for w in body["warnings"])
+    everywhere = client.get("/waivers", headers=headers, params={"teams": 4}).json()
+    assert "solid" not in [c["player"]["id"] for c in everywhere["candidates"]] and everywhere["excluded"] == 4
     assert body["drop"]["player"]["id"] == "bench2"
     backup = next(c for c in body["candidates"] if c["player"]["id"] == "backup")
     assert backup["opening"] == "WR star"
@@ -200,3 +204,17 @@ def test_endpoint_filters_and_errors():
 def test_sample_data_works_without_a_database():
     body = client.get("/waivers", headers=key_headers()).json()
     assert body["candidates"] and body["warnings"]
+
+
+def test_service_worker_saves_every_page_it_precaches():
+    """A PRIVATE prefix also matches the pages under it (`/waivers` matches `/waivers/`), which
+    would stop the service worker saving or serving them."""
+    import re
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[2] / "frontend" / "sw.js").read_text(encoding="utf-8")
+    private = re.findall(r'"(/[^"]*)"', re.search(r"const PRIVATE = \[(.*?)\];", source, re.S)[1])
+    shell = re.findall(r'"(/[^"]*)"', re.search(r"const SHELL = \[(.*?)\];", source, re.S)[1])
+    assert private and shell
+    clashes = [path for path in shell for prefix in private if path == prefix or path.startswith(prefix + "/")]
+    assert not clashes, f"PRIVATE prefixes catch these precached files: {clashes}"

@@ -76,7 +76,8 @@ class WaiverService:
         openings = self._openings()
         week = self.advisor.current_week
         week_levels = self._week_levels(league, week) if horizon == "week" else {}
-        scored = []
+        scored: list[WaiverCandidate] = []
+        basis: dict[str, tuple[Player, float, float, list[PlayerTag], Opening | None, list[str]]] = {}
         for player in pool[:POOL_SIZE]:
             if horizon == "week":
                 outlook = self.advisor.evaluate(player, week)
@@ -91,17 +92,22 @@ class WaiverService:
             if projection <= 0:
                 continue
             opening = openings.get(player.id)
-            signs = self._signs(player, opening)
+            tags = self.tags(player)
+            signs = self._signs(tags, opening)
             bonus = sum(BONUSES[key] for key in signs) * games
             scored.append(WaiverCandidate(
                 player=player, rank=0, score=round(over + bonus, 2), projection=round(projection, 2),
                 over_replacement=round(over, 2), bonus=round(bonus, 2),
-                opening=opening.teammate.name if opening else None,
-                reasons=self._reasons(player, horizon, week, projection, over, signs, opening, league)))
+                opening=opening.teammate.name if opening else None, reasons=[]))
+            basis[player.id] = (player, projection, over, tags, opening, signs)
         scored.sort(key=lambda c: (c.score, c.projection), reverse=True)
-        for i, candidate in enumerate(scored[:limit]):
+        best = scored[:limit]
+        for i, candidate in enumerate(best):
+            # Reasons are the costly part of a candidate: only the ones returned get them.
             candidate.rank = i + 1
-        return scored[:limit]
+            player, projection, over, tags, opening, signs = basis[candidate.player.id]
+            candidate.reasons = self._reasons(player, horizon, week, projection, over, tags, signs, opening, league)
+        return best
 
     def _week_levels(self, league: LeagueSettings, week: int) -> dict[Position, float]:
         """Each position's replacement level for one week: the best weekly projection left
@@ -111,13 +117,14 @@ class WaiverService:
         levels, _ = fill_lineups(pools, league)
         return levels
 
-    def _signs(self, player: Player, opening: Opening | None) -> list[str]:
-        keys = {t.key for t in self.tags(player)}
+    def _signs(self, tags: list[PlayerTag], opening: Opening | None) -> list[str]:
+        keys = {t.key for t in tags}
         signs = [key for key in ("snaps_rising", "trending_adds", "hot") if key in keys]
         return (["opening"] if opening else []) + signs
 
     def _reasons(self, player: Player, horizon: str, week: int, projection: float, over: float,
-                 signs: list[str], opening: Opening | None, league: LeagueSettings) -> list[Reason]:
+                 tags: list[PlayerTag], signs: list[str], opening: Opening | None,
+                 league: LeagueSettings) -> list[Reason]:
         pos = player.position.value
         reasons = []
         line = f"a replacement-level {pos} in a {league.num_teams}-team league"
@@ -132,7 +139,7 @@ class WaiverService:
             injury = f" ({opening.injury.lower()})" if opening.injury else ""
             reasons.append(Reason(kind="opening", effect=Effect.PLUS,
                                   text=f"Opening: {opening.teammate.name} is {opening.status.lower()}{injury}."))
-        details = {t.key: t.detail for t in self.tags(player)}
+        details = {t.key: t.detail for t in tags}
         labels = {"snaps_rising": "Snaps rising", "trending_adds": "Trending adds", "hot": "Hot streak"}
         for key in signs:
             if key in labels:
