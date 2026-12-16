@@ -255,7 +255,7 @@ def test_version_column_is_added_once_and_tolerates_a_race(tmp_path, monkeypatch
 
 def test_settings_default_and_survive_saves_that_leave_them_out(key):
     league = create(key).json()
-    assert league["settings"] == {"playoff_weeks": [15, 17]}
+    assert league["settings"] == {"playoff_weeks": [15, 17], "scoring": None, "teams": None}
     league_id = league["id"]
     saved = client.put(f"/leagues/{league_id}", json={"name": "A", "settings": {"playoff_weeks": [14, 16]}},
                        headers=headers(key)).json()

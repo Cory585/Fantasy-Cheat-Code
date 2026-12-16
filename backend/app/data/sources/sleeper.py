@@ -33,6 +33,27 @@ class SleeperSource:
     def __init__(self, client: RateLimitedClient):
         self._client = client
 
+    # ---------- Leagues (public; used by league import) ----------
+    # Sleeper answers 200 with `null` for a league or user that doesn't exist.
+
+    def league(self, league_id: str) -> dict | None:
+        """A league's name, season, roster_positions, scoring_settings, and settings."""
+        return self._client.get_json(f"{API}/league/{league_id}")
+
+    def league_rosters(self, league_id: str) -> list[dict]:
+        """Each team's roster: roster_id, owner_id, players, reserve, settings.waiver_position."""
+        return self._client.get_json(f"{API}/league/{league_id}/rosters") or []
+
+    def league_users(self, league_id: str) -> list[dict]:
+        """The league's members: user_id, display_name, metadata.team_name."""
+        return self._client.get_json(f"{API}/league/{league_id}/users") or []
+
+    def user(self, username: str) -> dict | None:
+        return self._client.get_json(f"{API}/user/{username}")
+
+    def user_leagues(self, user_id: str, season: int) -> list[dict]:
+        return self._client.get_json(f"{API}/user/{user_id}/leagues/nfl/{season}") or []
+
     def nfl_state(self) -> dict:
         """Current season and week, e.g. {"season": "2026", "week": 9, ...}."""
         return self._client.get_json(f"{API}/state/nfl")

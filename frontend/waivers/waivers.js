@@ -30,7 +30,7 @@
   const REASONS_SHOWN = 4;
 
   const state = {
-    horizon: "ros", pos: "", show: "all", teams: 12,
+    horizon: "ros", pos: "", show: "all", teams: null, // teams: null follows the league (12 without one)
     leagues: [], league: null, leaguesFailed: false, report: null, flagsFailed: false,
   };
   let requestId = 0;
@@ -45,7 +45,7 @@
     const pos = (params.get("pos") || "").toUpperCase();
     state.pos = POSITIONS.includes(pos) ? pos : "";
     const teams = Number(params.get("teams"));
-    state.teams = TEAM_OPTIONS.includes(teams) ? teams : 12;
+    state.teams = TEAM_OPTIONS.includes(teams) ? teams : null;
     state.show = params.get("show") === "flagged" ? "flagged" : "all";
   }
 
@@ -53,7 +53,7 @@
     const params = new URLSearchParams();
     if (state.horizon !== "ros") params.set("h", state.horizon);
     if (state.pos) params.set("pos", state.pos);
-    if (state.teams !== 12) params.set("teams", state.teams);
+    if (state.teams) params.set("teams", state.teams);
     if (state.show !== "all") params.set("show", state.show);
     const query = params.toString();
     history.replaceState(null, "", query ? `${location.pathname}?${query}` : location.pathname);
@@ -71,7 +71,18 @@
     press(els.horizon, "horizon", state.horizon);
     press(els.pos, "pos", state.pos);
     press(els.show, "show", state.show);
-    els.teams.value = String(state.teams);
+    showTeams(state.teams || state.report?.teams || 12);
+  }
+
+  // The league size shown: the one asked for, or the league's (as imported), which may not be
+  // one of the usual sizes.
+  function showTeams(count) {
+    if (![...els.teams.options].some((option) => Number(option.value) === count)) {
+      const option = el("option", null, `${count} teams`);
+      option.value = String(count);
+      els.teams.append(option);
+    }
+    els.teams.value = String(count);
   }
 
   // Built once per set of leagues, so choosing from the <select> doesn't lose focus.
@@ -200,7 +211,8 @@
     renderControls();
     writeUrl();
     els.list.setAttribute("aria-busy", "true");
-    const params = new URLSearchParams({ horizon: state.horizon, teams: state.teams });
+    const params = new URLSearchParams({ horizon: state.horizon });
+    if (state.teams) params.set("teams", state.teams);
     if (state.pos) params.set("position", state.pos);
     if (state.league) params.set("league", state.league.id);
     let report;

@@ -23,7 +23,7 @@ from app.models.tags import PlayerTag
 from app.models.trade import LeagueSettings
 from app.models.waivers import WaiverReport
 from app.services.injury_report import InjuryReports
-from app.services.playoffs import playoff_schedules
+from app.services.playoffs import DEFAULT_WEEKS, playoff_schedules
 from app.services.start_sit import StartSitAdvisor
 from app.services.tags import player_tags
 from app.services.valuation import ValuationService
@@ -33,9 +33,10 @@ router = APIRouter(prefix="/waivers", tags=["leagues"])
 
 WaiverPosition = Literal["QB", "RB", "WR", "TE", "K", "DST"]
 
-# Only your own rosters are known, so players on other teams in the league can't be left out.
+DEFAULT_TEAMS = 12
+# Without an import only your own rosters are known, so players on other teams can't be left out.
 AVAILABILITY_WARNING = ("Availability isn't checked against the other teams in your league, so some of "
-                        "these players may already be owned.")
+                        "these players may already be owned. Import the league on My team to check it.")
 
 
 @router.get("", response_model=WaiverReport)
@@ -45,7 +46,8 @@ def waivers(
     horizon: Literal["ros", "week"] = Query("ros", description="Rest of season, or this week"),
     position: WaiverPosition | None = Query(None, description="Default: every position"),
     league: str | None = Query(None, pattern=LEAGUE_ID_PATTERN, description="Suggest a drop from this league"),
-    teams: int = Query(12, ge=4, le=20, description="League size, for replacement levels"),
+    teams: int | None = Query(None, ge=4, le=20, description="League size, for replacement levels. "
+                              "Default: the chosen league's (as imported), else 12"),
     limit: int = Query(MAX_CANDIDATES, ge=1, le=MAX_CANDIDATES),
     repo: PlayerRepository = Depends(get_player_repository),
     valuation: ValuationService = Depends(get_valuation),
@@ -68,10 +70,19 @@ def waivers(
     # With a league chosen, only its roster is off the wire: a player on your team in another
     # league is still a pickup here. Without one, every roster of the profile is left out.
     rostered = set(chosen.roster) if chosen else {player_id for x in leagues for player_id in x.roster}
+    imported_teams = []
+    if chosen is not None and chosen.imported is not None:
+        # An imported league saved every team's roster: those players are owned, not available.
+        try:
+            imported_teams = store.list_mates(owner, chosen.id)
+        except LeagueStoreError as error:
+            raise store_unavailable(error) from error
+        rostered |= {player_id for team in imported_teams for player_id in team.roster}
+    teams = teams or (chosen.settings.teams if chosen else None) or DEFAULT_TEAMS
 
     players = repo.list()
     week = advisor.current_week
-    playoffs = playoff_schedules(advisor.matchups)
+    playoffs = playoff_schedules(advisor.matchups, chosen.settings.playoff_weeks if chosen else DEFAULT_WEEKS)
 
     def tags(player):  # only the scored pool needs them, so they're built on demand
         return player_tags(player, stat_tags[0], outlooks.get(player.id), week, playoffs)
@@ -90,7 +101,8 @@ def waivers(
         elif drop is None:
             warnings.append("No drop to suggest: every bench player is needed to field a full lineup in a bye "
                             "week, or there's no bench.")
-    warnings.append(AVAILABILITY_WARNING)
+    if not imported_teams:
+        warnings.append(AVAILABILITY_WARNING)
     if not advisor.matchups.available:
         warnings.append("No collected stats yet: ranked on projections only, without openings or usage trends.")
     return WaiverReport(horizon=horizon, week=week, position=position, teams=teams,

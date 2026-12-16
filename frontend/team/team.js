@@ -4,7 +4,8 @@
 // /league-store.js), picked at the top. Changes save to the server a moment after the last
 // edit; the start/sit page reads the same leagues to set a lineup. With no leagues yet, the
 // first change makes one. Nothing can be edited until the leagues have loaded, so an edit
-// can't make a second league for someone who already has one.
+// can't make a second league for someone who already has one. The import panel at the top
+// (/team/import.js) fills the league from a Sleeper or ESPN league.
 
 (() => {
   const { el, loadPlayers, loadMeta, avatar, profileUrl, createSearch, POSITIONS } = window.PlayerUI;
@@ -40,9 +41,12 @@
   let clearArmed = null;
   let firstWeek = 1; // byes before the current week are already past
   let loaded = false; // the leagues have loaded; until then nothing can be edited
+  let importing = false; // an import is replacing the league; editing waits for it
+  const editable = () => loaded && !importing;
   let loadError = null; // why the leagues didn't load (shown with a Try again button)
   let profile = null; // the profile key the leagues were loaded under; saves go there
   let playersReady = false;
+  let importer = null; // the import panel (see /team/import.js)
 
   // ---------- Saving ----------
 
@@ -64,7 +68,7 @@
   }
 
   function persist(message = "Saved.") {
-    if (!loaded) return;
+    if (!editable()) return;
     dirty = true;
     doneMessage = message;
     say("Saving…");
@@ -114,7 +118,7 @@
   // The league was saved in another tab or on another device since this page loaded it: show
   // that version instead, dropping the edits here (saving them would overwrite it). Reloading
   // the list also picks up its new version, so the next edit saves on top of it.
-  async function adoptServerCopy(serverCopy) {
+  async function adoptServerCopy(serverCopy, quiet = false) {
     clearTimeout(saveTimer);
     saveTimer = null;
     dirty = false;
@@ -124,8 +128,11 @@
       leagues = leagues.map((x) => (x.id === serverCopy.id ? serverCopy : x));
     }
     useLeague(leagues.find((x) => x.id === serverCopy.id) || serverCopy);
-    say("This league was changed in another tab or on another device, so your last change here wasn't saved. "
-      + "Showing the latest version.", true);
+    if (quiet) say("");
+    else {
+      say("This league was changed in another tab or on another device, so your last change here wasn't saved. "
+        + "Showing the latest version.", true);
+    }
   }
 
   // Leaving with an edit still waiting: send it anyway. The first edit of a profile with no
@@ -163,6 +170,40 @@
     renderPlayoffs();
     renderRoster();
     renderLink();
+    importer?.render(league || null);
+  }
+
+  // ---------- Importing ----------
+
+  // Saves pending edits, then resolves to the league to import into, making one first if the
+  // profile has none yet.
+  async function ensureLeague() {
+    await flush();
+    if (!team.id && loaded) {
+      dirty = true;
+      await flush();
+    }
+    if (!team.id) throw new Error("Couldn't make a league to import into. Try again.");
+    return team.id;
+  }
+
+  function showImported(result) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+    dirty = false; // the import replaced the roster and lineup any unsaved edit was to
+    const league = result.league;
+    leagues = leagues.some((x) => x.id === league.id)
+      ? leagues.map((x) => (x.id === league.id ? league : x))
+      : [...leagues, league];
+    Store.setActive(league.id);
+    useLeague(league);
+    say(""); // the import panel says what was imported, so it's read once
+  }
+
+  // Editing is off while an import replaces the league, so an edit can't race it.
+  function setImporting(value) {
+    importing = value;
+    renderEditing();
   }
 
   function renderPlayoffs() {
@@ -175,7 +216,7 @@
       return option;
     }));
     els.playoffs.value = `${first}-${last}`;
-    els.playoffs.disabled = !loaded;
+    els.playoffs.disabled = !editable();
   }
 
   function renderPicker() {
@@ -228,7 +269,7 @@
       minus.dataset.slot = slot;
       minus.dataset.step = "-1";
       minus.setAttribute("aria-label", `Fewer ${slot} spots`);
-      minus.disabled = !loaded || team.slots[slot] <= 0;
+      minus.disabled = !editable() || team.slots[slot] <= 0;
       const count = el("output", "stepper-count", String(team.slots[slot]));
       count.setAttribute("aria-label", `${slot} spots`);
       const plus = el("button", "stepper-btn", "+");
@@ -236,7 +277,7 @@
       plus.dataset.slot = slot;
       plus.dataset.step = "1";
       plus.setAttribute("aria-label", `More ${slot} spots`);
-      plus.disabled = !loaded || team.slots[slot] >= Store.MAX_SLOT;
+      plus.disabled = !editable() || team.slots[slot] >= Store.MAX_SLOT;
       row.append(label, minus, count, plus);
       return row;
     }));
@@ -247,7 +288,7 @@
   }
 
   function changeSlot(slot, step) {
-    if (!loaded) return;
+    if (!editable()) return;
     team.slots[slot] = Math.min(Store.MAX_SLOT, Math.max(0, team.slots[slot] + step));
     renderSteppers();
     // Re-rendering replaced the button; keep focus on its replacement for keyboard users.
@@ -264,7 +305,7 @@
     const missing = team.roster.length - known.length;
     els.count.textContent = `${team.roster.length} of ${Store.MAX_ROSTER} players`
       + (missing && players.size ? ` (${missing} no longer in the player pool)` : "");
-    els.clear.disabled = !loaded || team.roster.length === 0;
+    els.clear.disabled = !editable() || team.roster.length === 0;
     if (!team.roster.length) {
       els.roster.replaceChildren(el("p", "roster-empty", "No players yet. Search above to add your roster."));
       return;
@@ -303,7 +344,7 @@
   }
 
   function addPlayer(player) {
-    if (!loaded || team.roster.includes(player.id) || team.roster.length >= Store.MAX_ROSTER) return;
+    if (!editable() || team.roster.includes(player.id) || team.roster.length >= Store.MAX_ROSTER) return;
     team.roster.push(player.id);
     persist(`Added ${player.name}.`);
     renderRoster();
@@ -311,7 +352,7 @@
   }
 
   function removePlayer(id) {
-    if (!loaded) return;
+    if (!editable()) return;
     const name = players.get(id)?.name || "player";
     team.roster = team.roster.filter((x) => x !== id);
     persist(`Removed ${name}.`);
@@ -415,10 +456,11 @@
   // Name, steppers, and search are off until the leagues have loaded (and, for the search,
   // until there are players to find).
   function renderEditing() {
-    els.name.disabled = !loaded;
-    els.playoffs.disabled = !loaded;
-    els.reset.disabled = !loaded;
-    els.search.disabled = !loaded || !playersReady;
+    importer?.refresh();
+    els.name.disabled = !editable();
+    els.playoffs.disabled = !editable();
+    els.reset.disabled = !editable();
+    els.search.disabled = !editable() || !playersReady;
     renderSteppers();
     renderRoster();
   }
@@ -449,6 +491,14 @@
 
   async function init() {
     bind();
+    importer = window.TeamImport.mount({
+      loaded: () => loaded,
+      profile: () => profile,
+      ensureLeague,
+      onImported: showImported,
+      onConflict: (league) => adoptServerCopy(league, true),
+      setImporting,
+    });
     useLeague(null);
     renderEditing();
     const search = createSearch({
