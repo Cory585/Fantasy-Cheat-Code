@@ -561,7 +561,8 @@ capped across all profiles (`max_mates_total`, 500,000 teams; past it an import 
 The import applies its settings, lineup spots, and name rule to the league as it is when saved, not
 as it was before the provider was read, so a save made meanwhile isn't undone. An imported league
 also feeds `/waivers`: its team count is the default league size, and every saved team's roster is
-left out as owned (the availability warning goes away).
+left out as owned (the availability warning goes away), and its waiver order gives each pickup's
+claim odds.
 
 Import errors: `403 espn_private_league`, `404 sleeper_league_not_found` /
 `espn_league_not_found` / `sleeper_user_not_found` / `import_team_not_found` (a `team_id` not in
@@ -667,15 +668,16 @@ no longer pass the rules reads as the defaults.
 
 `GET /waivers` (and the page at `/waivers/`) ranks pickups for a profile (`X-Profile-Key`):
 players not on the chosen `league`'s roster (on none of the profile's rosters without one), from
-`app/services/waivers.py`. Other teams' rosters aren't known, so the answer carries a warning that
-some candidates may already be owned.
+`app/services/waivers.py`. With an imported league, every team's players are left out, as of its last
+import (`synced`). Without one, other teams' rosters aren't known, so the answer carries a warning
+that some candidates may already be owned.
 
 | Parameter | Default | Notes |
 |---|---|---|
 | `horizon` | `ros` | `ros` (rest of season) or `week` (the current week) |
 | `position` | every position | `QB`, `RB`, `WR`, `TE`, `K`, or `DST` |
 | `league` | none | One of the profile's leagues: its lineup spots set replacement levels, and its roster gives the `drop` |
-| `teams` | 12 | 4 to 20, for replacement levels |
+| `teams` | the league's as imported, else 12 | 4 to 20, for replacement levels |
 | `limit` | 50 | 1 to 50 |
 
 **Pickup score.** Rest of season: projected points (schedule- and form-adjusted, as in trade
@@ -692,6 +694,26 @@ himself) 2.0, **Snaps rising** 1.5,
 the games left; for the week, once. Each candidate has `reasons` (projection, opening, tags,
 schedule, injury), each marked `plus`, `minus`, or `neutral`. Only the best 200 unrostered
 players by projection are scored.
+
+**Tiers.** Each candidate's `tier` groups pickups worth about the same: breaks go where the score
+drops sharply, with the tier lists' method, over the 50 best available for the horizon and position
+(so `limit` doesn't move them).
+
+**Claim odds.** An imported league with a waiver order also has `waiver_order` (your `position` of
+`teams`), and each candidate a `claim`: the estimated `chance` your claim goes through (to the
+nearest 5%), `teams_ahead`, and up to 3 `rivals` likeliest to want him. The chance is that no team
+ahead of you claims him (`app/services/waiver_claims.py`):
+
+- Each team ahead ranks the available players by **demand** (ESPN roster rate plus 5 x today's gain,
+  halved for kickers and defenses, which people swap without spending a claim) times 1 + **need**
+  (what he'd add to its best lineup, as a share of his projection, at most 0.5).
+- It spends its one claim on its first choice 35% of the time, its second 21%, and so on by 0.6 for
+  8 players; about 1 time in 7 it claims nobody.
+- With any team ahead the chance is at most 95%; with first claim it's 100%.
+
+Those weights are judgments, not fitted to past claims (no provider publishes them), so read the
+result as likely, even, or unlikely. Without collected roster rates, the pickup order stands in for
+demand. A FAAB league has no waiver order: `claim` is `null`, with a warning.
 
 **Drop.** With `league`: the bench player (not in the best lineup by rest-of-season projection)
 with the least rest-of-season value whose loss still leaves as full a lineup in every remaining
