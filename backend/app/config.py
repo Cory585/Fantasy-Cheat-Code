@@ -58,8 +58,12 @@ class Settings:
     # (building outlooks from a full database takes several seconds). WARM_START=0 turns it off.
     warm_start: bool = field(default_factory=lambda: os.getenv("WARM_START", "1") != "0")
     # Re-run the sync and collect jobs every this many hours while the API runs (see
-    # app/data/refresh.py). 0, the default, leaves refreshing to you.
-    auto_refresh_hours: float = field(default_factory=lambda: float(os.getenv("AUTO_REFRESH_HOURS", "0")))
+    # app/data/refresh.py). 0 leaves refreshing to you, and turns off REFRESH_ON_OPEN_HOURS too.
+    auto_refresh_hours: float = field(default_factory=lambda: float(os.getenv("AUTO_REFRESH_HOURS", "6")))
+    # Opening a page when the data is older than this many hours refreshes it right away, in the
+    # background. 0 turns it off. Shared by every visitor, so it's also the fastest visits can
+    # make the server read the providers.
+    refresh_on_open_hours: float = field(default_factory=lambda: float(os.getenv("REFRESH_ON_OPEN_HOURS", "3")))
     # The leagues on each profile, written while the API runs.
     league_db_path: Path = field(
         default_factory=lambda: Path(os.getenv("LEAGUE_DB_PATH", str(DATA_DIR / "leagues.db")))

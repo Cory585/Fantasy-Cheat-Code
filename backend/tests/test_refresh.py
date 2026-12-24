@@ -15,6 +15,7 @@ from app.data.refresh import (
     hours_since_refresh,
     read_state,
     refresh_once,
+    refresh_running,
 )
 from app.data.sync import SyncError
 from app.models.trade import ScoringFormat
@@ -140,3 +141,114 @@ def test_keeps_running_after_a_failure(tmp_path):
 def test_rejects_a_non_positive_interval():
     with pytest.raises(ValueError):
         Refresher(0)
+
+
+def test_an_unreachable_provider_is_tried_again_soon(tmp_path, monkeypatch):
+    # Offline (unlike a sync with nothing left to do): don't wait the full 6 hours.
+    cache = tmp_path / "players.json"
+    write_cache(cache, 100)
+    FakeJobs(monkeypatch, sync_error=OSError("no network"))
+    assert refresh_once(cache, tmp_path / "fantasy.db") is False
+    delay = Refresher(6, job=lambda: True, cache_path=cache).first_delay()
+    assert 0 < delay <= refresh.RETRY_HOURS * 3600
+
+
+def test_a_running_refresh_keeps_its_lock_current(tmp_path, monkeypatch):
+    # A run longer than STALE_LOCK_SECONDS mustn't have its lock taken over.
+    monkeypatch.setattr(refresh, "LOCK_TOUCH_SECONDS", 0.02)
+    cache = tmp_path / "players.json"
+    lock = refresh._Lock(tmp_path / "refresh.lock")
+    assert not refresh_running(cache)
+    assert lock.acquire()
+    old = time.time() - refresh.STALE_LOCK_SECONDS - 60
+    os.utime(lock.path, (old, old))
+    deadline = time.monotonic() + 5
+    while not refresh_running(cache) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert refresh_running(cache)
+    lock.release()
+    assert not refresh_running(cache)
+
+
+def opened_refresher(cache, open_hours=3):
+    """A started refresher whose job says when it ran, and refreshes the cache."""
+    ran = threading.Event()
+
+    def job():
+        write_cache(cache, 0)
+        ran.set()
+        return True
+
+    refresher = Refresher(6, job=job, cache_path=cache, open_hours=open_hours)
+    refresher.start()
+    return refresher, ran
+
+
+def test_opening_a_page_refreshes_old_data(tmp_path):
+    cache = tmp_path / "players.json"
+    write_cache(cache, 4)  # not due on schedule yet, but older than open_hours
+    refresher, ran = opened_refresher(cache)
+    try:
+        assert not ran.wait(0.2)
+        assert refresher.opened() is True
+        assert ran.wait(5)
+        deadline = time.monotonic() + 5
+        while refresher.opened() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert refresher.opened() is False and refresher.runs == 1  # fresh now
+    finally:
+        refresher.stop(timeout=5)
+
+
+@pytest.mark.parametrize(("hours_ago", "open_hours"), [(2, 3), (4, 0)])
+def test_opening_a_page_leaves_fresh_data_alone(tmp_path, hours_ago, open_hours):
+    cache = tmp_path / "players.json"
+    write_cache(cache, hours_ago)
+    refresher, ran = opened_refresher(cache, open_hours)
+    try:
+        assert refresher.opened() is False and not ran.wait(0.2)
+    finally:
+        refresher.stop(timeout=5)
+
+
+def test_visits_cannot_keep_a_failing_refresh_running(tmp_path):
+    cache = tmp_path / "players.json"
+    write_cache(cache, 4)
+    calls = []
+    refresher = Refresher(6, job=lambda: calls.append(1), cache_path=cache, open_hours=3)  # records nothing
+    refresher.start()
+    try:
+        refresher.opened()
+        deadline = time.monotonic() + 5
+        while (not calls or refresher.opened()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert [refresher.opened() for _ in range(5)] == [False] * 5 and len(calls) == 1
+    finally:
+        refresher.stop(timeout=5)
+
+
+def test_a_refresh_by_another_process_puts_off_this_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(refresh, "CHECK_SECONDS", 0.02)
+    cache = tmp_path / "players.json"
+    write_cache(cache, 6 - 0.3 / 3600)  # due in 0.3 seconds
+    calls = []
+    refresher = Refresher(6, job=lambda: calls.append(1), cache_path=cache)
+    refresher.start()
+    write_cache(cache, 0)  # a cron run got there first
+    time.sleep(0.6)
+    refresher.stop(timeout=5)
+    assert calls == []
+
+
+def test_meta_says_when_a_refresh_is_running():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    assert client.get("/meta").json()["refreshing"] is False  # no refresher in tests
+    app.state.refresher = type("Busy", (), {"opened": lambda self: True})()
+    try:
+        assert client.get("/meta").json()["refreshing"] is True
+    finally:
+        app.state.refresher = None
