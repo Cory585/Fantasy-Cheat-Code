@@ -18,6 +18,10 @@ game (BONUSES), counted for up to BONUS_GAMES of the games left (rest of season)
   or on IR on the latest injury report (never for a player who is out himself);
 - **Snaps rising** and **Trending adds** tags, and a **Hot streak**.
 
+Pickups are split into **tiers** where the score drops sharply, as on the tier page. With an
+imported league that has a waiver order, each also has the chance a claim for him goes through
+(see waiver_claims.py).
+
 The **drop** for a league is its bench player (not in the best lineup by rest-of-season
 projection) with the least rest-of-season value whose loss still leaves a full lineup in every
 remaining week, so a backup covering a bye is kept. A player listed Out sits out this week only;
@@ -27,17 +31,21 @@ one on IR, every week.
 import statistics
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from app.data.ownership import OwnershipTable
 from app.models.injuries import InjuryEntry
+from app.models.league_import import LeagueMate
 from app.models.player import Player, PlayerOutlook, Position
 from app.models.start_sit import SLOT_POSITIONS, Effect, GameStatus, LineupSlot, Reason
 from app.models.tags import PlayerTag
 from app.models.trade import LeagueSettings
-from app.models.waivers import DropSuggestion, WaiverCandidate
+from app.models.waivers import ClaimOdds, DropSuggestion, WaiverCandidate
 from app.services.outlook import schedule_label
 from app.services.start_sit import FILL_ORDER, StartSitAdvisor
+from app.services.tiers import group_into_tiers
 from app.services.valuation import ValuationService, fill_lineups
+from app.services.waiver_claims import claim_odds, unwanted
 
 # Points per game each sign of a growing role adds to the pickup score.
 BONUSES = {"opening": 2.0, "snaps_rising": 1.5, "trending_adds": 1.0, "hot": 0.75}
@@ -64,12 +72,38 @@ class WaiverService:
     tags: Callable[[Player], list[PlayerTag]]  # a player's tags (stat-based and status)
     outlooks: dict[str, PlayerOutlook]
     injuries: list[InjuryEntry]  # the latest injury report
+    ownership: OwnershipTable = field(default_factory=OwnershipTable)  # how widely players are rostered
 
     # ---------- pickups ----------
 
     def candidates(self, rostered: set[str], league: LeagueSettings, horizon: str = "ros",
-                   position: Position | None = None, limit: int = MAX_CANDIDATES) -> list[WaiverCandidate]:
-        """The best pickups among players on no roster in `rostered`, best first."""
+                   position: Position | None = None, limit: int = MAX_CANDIDATES,
+                   ahead: Sequence[LeagueMate] | None = None) -> list[WaiverCandidate]:
+        """The best pickups among players on no roster in `rostered`, best first. `ahead`: the
+        teams that claim before yours, for each pickup's claim odds (None: no waiver order)."""
+        week = self.advisor.current_week
+        scored, basis = self._score(rostered, league, horizon, position)
+        # Tiers come from the whole list, so asking for fewer players doesn't move them.
+        for number, tier in enumerate(group_into_tiers(scored[:MAX_CANDIDATES], lambda c: c.score), start=1):
+            for candidate in tier:
+                candidate.tier = number
+        odds: dict[str, ClaimOdds] = {}
+        if ahead is not None:
+            # Other teams choose from every position, whichever one is being looked at.
+            everyone = scored if position is None else self._score(rostered, league, horizon, None)[0]
+            odds = claim_odds(ahead, everyone, self.ownership, self._need(ahead, league, horizon, week))
+        best = scored[:limit]
+        for i, candidate in enumerate(best):
+            # Reasons are the costly part of a candidate: only the ones returned get them.
+            candidate.rank = i + 1
+            player, projection, over, tags, opening, signs = basis[candidate.player.id]
+            candidate.reasons = self._reasons(player, horizon, week, projection, over, tags, signs, opening, league)
+            if ahead is not None:
+                candidate.claim = odds.get(player.id) or unwanted(ahead)
+        return best
+
+    def _score(self, rostered: set[str], league: LeagueSettings, horizon: str, position: Position | None):
+        """Every scored pickup, best first, and what each one's reasons are made from."""
         pool = [p for p in self.players
                 if p.id not in rostered and p.position in POSITIONS and (position is None or p.position == position)]
         pool.sort(key=self.valuation.projection, reverse=True)
@@ -101,13 +135,34 @@ class WaiverService:
                 opening=opening.teammate.name if opening else None, reasons=[]))
             basis[player.id] = (player, projection, over, tags, opening, signs)
         scored.sort(key=lambda c: (c.score, c.projection), reverse=True)
-        best = scored[:limit]
-        for i, candidate in enumerate(best):
-            # Reasons are the costly part of a candidate: only the ones returned get them.
-            candidate.rank = i + 1
-            player, projection, over, tags, opening, signs = basis[candidate.player.id]
-            candidate.reasons = self._reasons(player, horizon, week, projection, over, tags, signs, opening, league)
-        return best
+        return scored, basis
+
+    def _need(self, teams: Sequence[LeagueMate], league: LeagueSettings, horizon: str,
+              week: int) -> Callable[[LeagueMate, WaiverCandidate], float]:
+        """How many points a pickup would add to a team's best lineup, for the horizon."""
+        by_id = {p.id: p for p in self.players}
+        slots = {LineupSlot(slot): count for slot, count in league.roster_slots.items()}
+
+        def points(player: Player) -> float:
+            if horizon == "week":
+                return player.week_projection(week) or 0.0
+            return self.valuation.projection(player)
+
+        def total(values: dict[str, float], players: Sequence[Player]) -> float:
+            return sum(values[pid] for pid in _best_lineup(players, slots, lambda p: values[p.id]))
+
+        rosters = {}
+        for team in teams:
+            players = [by_id[pid] for pid in team.roster if pid in by_id]
+            values = {p.id: points(p) for p in players}
+            rosters[team.id] = (players, values, total(values, players))
+
+        def need(team: LeagueMate, candidate: WaiverCandidate) -> float:
+            players, values, before = rosters[team.id]
+            player = candidate.player
+            return total({**values, player.id: candidate.projection}, [*players, player]) - before
+
+        return need
 
     def _week_levels(self, league: LeagueSettings, week: int) -> dict[Position, float]:
         """Each position's replacement level for one week: the best weekly projection left
