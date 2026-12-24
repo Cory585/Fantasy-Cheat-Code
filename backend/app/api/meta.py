@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.api.dependencies import (
     get_data_source,
@@ -24,6 +24,7 @@ router = APIRouter(tags=["meta"])
 
 @router.get("/meta")
 def meta(
+    request: Request,
     repo: PlayerRepository = Depends(get_player_repository),
     outlooks: dict[str, PlayerOutlook] = Depends(get_outlooks),
     advisor: StartSitAdvisor = Depends(get_start_sit_advisor),
@@ -44,12 +45,18 @@ def meta(
     `data` says how fresh each collected dataset is: when each was last collected
     (`datasets`), when the newest forecast was made (`weather_at`), and each team's latest
     injury report week, with `stale` when the reports were collected more than two days ago
-    during the season. Its lists are empty without a collected database."""
+    during the season. Its lists are empty without a collected database.
+
+    Every page asks for this as it opens, so it's also what starts a background refresh when
+    the data is older than REFRESH_ON_OPEN_HOURS. `refreshing` is true while one runs; ask
+    again to see when it's done."""
+    refresher = getattr(request.app.state, "refresher", None)
     current = advisor.current_week
     info: dict = {
         "source": source, "players": len(repo.list()), "outlooks": len(outlooks),
         "weeks": list(advisor.weeks), "current_week": current,
         "matchups": advisor.matchups.available, "stale": False,
+        "refreshing": refresher.opened() if refresher else False,
         "data": freshness.as_meta(now(), _in_season(advisor.matchups), lambda week: _playing(advisor.matchups, week)),
     }
     if source == "synced":

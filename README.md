@@ -26,7 +26,7 @@ Across the site:
 - **Rank colors.** On the Defenses page, each stat bar is shaded by league rank, from blue at the top through yellow to vermillion at the bottom.
 - **Share images.** The trade verdict, a start/sit call, and your lineup each have a Share image button that draws a card (players, verdict, top reasons) to copy into a league chat or download, plus a link that reopens the same result. Cards are drawn in the browser; nothing is uploaded.
 - **Installable and offline.** The site can be installed as an app (home-screen icon, opens without the browser bar). A service worker serves saved pages and public data when the network is down, with a banner saying when they were saved; your leagues and flags are never stored by it.
-- **Data freshness.** Under each page's title, a Data list says when projections were synced and when the injury report, forecasts, and other data were last collected, and calls out anything out of date.
+- **Data freshness.** Under each page's title, a Data list says when projections were synced and when the injury report, forecasts, and other data were last collected, and calls out anything out of date. Opening a page on old data starts an update, and the page offers a reload when it's done.
 - **Color-blind-safe palette.** Good and bad are blue and vermillion rather than green and red, positions use the Okabe-Ito colors, and every colored mark also says what it means in text, so nothing depends on telling red from green.
 
 ## Releases
@@ -146,10 +146,12 @@ python -m app.kicker.train
 
 uvicorn app.main:app --reload
 
-# Keep the data fresh: sync and collect again every 6 hours while the API runs
-# (PowerShell: $env:AUTO_REFRESH_HOURS = "6"), or run `python -m app.data.refresh` from cron.
-AUTO_REFRESH_HOURS=6 uvicorn app.main:app
 ```
+
+While it runs, the API keeps its data fresh: it syncs and collects again every 6 hours
+(`AUTO_REFRESH_HOURS`), and when a page is opened on data more than 3 hours old
+(`REFRESH_ON_OPEN_HOURS`). Set `AUTO_REFRESH_HOURS=0` (PowerShell: `$env:AUTO_REFRESH_HOURS = "0"`)
+to turn that off and run `python -m app.data.refresh` yourself.
 
 Open http://localhost:8000 for the site and http://localhost:8000/docs for the interactive API
 docs. Without a sync the API uses fictional sample players; without a collect, values use
@@ -161,7 +163,7 @@ says its stats aren't available yet.
 | Endpoint | Purpose |
 |---|---|
 | `GET /health` | Liveness check |
-| `GET /meta` | Data source (`synced` or `sample`), season, synced weeks, scoring, current week, whether the sync is from an earlier week (`synced_week`, `stale`), and how fresh each collected dataset is (`data`) |
+| `GET /meta` | Data source (`synced` or `sample`), season, synced weeks, scoring, current week, whether the sync is from an earlier week (`synced_week`, `stale`), how fresh each collected dataset is (`data`), and whether a refresh is running (`refreshing`) |
 | `GET /players?position=RB`, `GET /players/{id}` | Player pool |
 | `GET /players/{id}/profile` | Bio, career and college stats, combine |
 | `GET /players/{id}/usage` | This season's usage by week, with missed games and byes marked |

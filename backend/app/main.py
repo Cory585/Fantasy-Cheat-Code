@@ -41,8 +41,10 @@ async def lifespan(_app: FastAPI):
     # Build the served data now, so the first visitor doesn't wait for it.
     if settings.warm_start:
         threading.Thread(target=dependencies.warm_up, name="warm-start", daemon=True).start()
-    # With AUTO_REFRESH_HOURS set, keep the synced and collected data fresh in the background.
-    refresher = Refresher(settings.auto_refresh_hours) if settings.auto_refresh_hours > 0 else None
+    # Keep the synced and collected data fresh in the background (AUTO_REFRESH_HOURS=0 doesn't).
+    refresher = (Refresher(settings.auto_refresh_hours, open_hours=settings.refresh_on_open_hours)
+                 if settings.auto_refresh_hours > 0 else None)
+    _app.state.refresher = refresher  # GET /meta tells it when a page is opened
     if refresher:
         refresher.start()
     try:
@@ -50,6 +52,7 @@ async def lifespan(_app: FastAPI):
     finally:
         if refresher:
             refresher.stop(timeout=1)
+        _app.state.refresher = None
 
 
 app = FastAPI(title=settings.app_name, version=settings.version, lifespan=lifespan)

@@ -21,19 +21,27 @@ Provider records that don't parse are logged and skipped.
 ### Keeping it fresh
 
 Projections and the injury report change daily, and the pages warn when the sync is from an
-earlier week. Either refresh on a schedule yourself, or let the API do it:
+earlier week. While the API runs it keeps them fresh by itself:
 
-```
-python -m app.data.refresh                      # once: sync, then collect the current season
-AUTO_REFRESH_HOURS=6 uvicorn app.main:app       # every 6 hours while the API runs
-```
+| Setting | Default | What it does |
+|---|---|---|
+| `AUTO_REFRESH_HOURS` | 6 | Runs both jobs this often, starting right away if nothing has refreshed the data for that long. `0` turns all automatic refreshing off |
+| `REFRESH_ON_OPEN_HOURS` | 3 | Opening a page when the data is older than this runs them early. `0` turns this off. Every visitor shares it, so it's also the fastest visits can make the server read the providers (Sleeper asks for few pulls of its player list) |
 
-With `AUTO_REFRESH_HOURS` set, a background thread runs both jobs that often, starting right
-away if nothing has refreshed the data for that long. Each run syncs in the scoring format the
+To refresh once by hand, or from cron with `AUTO_REFRESH_HOURS=0`, run
+`python -m app.data.refresh`.
+
+Pages open on the data the server has and don't wait for a refresh. `/meta` answers
+`"refreshing": true` while one runs; the page says it's getting the latest data and offers a
+Reload button once there's something new.
+
+The jobs run on a background thread, on the clock's time, so one that came due while the
+computer slept runs within a minute of waking. Each run syncs in the scoring format the
 cache already has, collects the datasets that change during the week (the heavy ones, like
 play-by-play, at most daily), and records itself in `data/refresh_state.json`, so restarts don't
-refresh again at once. `data/refresh.lock` keeps several workers or a cron run from refreshing at
-the same time. A failed run is logged and the current files keep serving; the API reloads the
+refresh again at once; when the sync couldn't reach a provider it's tried again after half an hour.
+`data/refresh.lock` keeps several workers or a cron run from refreshing at the same time (one left
+by a server stopped mid-refresh is taken over after 3 minutes). A failed run is logged and the current files keep serving; the API reloads the
 files once a run replaces them.
 
 The running API picks up a new cache without a restart. If no cache exists (or it can't be

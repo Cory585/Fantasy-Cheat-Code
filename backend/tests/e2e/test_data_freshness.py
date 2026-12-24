@@ -121,3 +121,49 @@ def test_format_when(page):
     assert when["week"].startswith("Mon ")
     assert "Nov" in when["old"] and "Nov" in when["future"]  # a date, not a weekday that looks like this week
     assert when["bad"] == "" and when["none"] == ""
+
+
+def refreshing_meta(page, after):
+    """/meta says a refresh is running the first two times, then answers with `after` changed."""
+    before = {"source": "synced", "players": 30, "outlooks": 0, "weeks": [1, 18], "current_week": 11,
+              "matchups": True, "stale": False, "refreshing": True, "season": 2026, "scoring": "ppr",
+              "synced_at": "2026-11-20T12:00:00Z", "synced_week": 11, "data": {"datasets": []}}
+    calls = []
+
+    def answer(route):
+        calls.append(1)
+        meta = before if len(calls) <= 2 else {**before, "refreshing": False, **after}
+        route.fulfill(status=200, content_type="application/json", body=json.dumps(meta))
+
+    page.route("**/meta", answer)
+    page.clock.install()
+    page.goto("/finder/")
+    note = page.locator(".masthead-title .data-notice")
+    expect(note).to_have_text("Getting the latest data now.")
+    for polls in (2, 3):
+        page.clock.run_for(5000)
+        wait_for_calls(page, calls, polls)
+    return note
+
+
+def wait_for_calls(page, calls, count):
+    for _ in range(100):
+        if len(calls) >= count:
+            return
+        page.wait_for_timeout(20)
+    raise AssertionError(f"expected {count} /meta requests, saw {len(calls)}")
+
+
+def test_a_running_refresh_is_followed_and_offers_a_reload(page):
+    note = refreshing_meta(page, {"synced_at": "2026-11-20T18:00:00Z"})
+    expect(note).to_contain_text("Newer data is ready.")
+    note.get_by_role("button", name="Reload").click()
+    expect(page.locator(".data-sources")).to_have_count(1)
+    expect(page.locator(".data-reload")).to_have_count(0)
+    assert not page.problems.errors
+
+
+def test_a_refresh_that_brings_nothing_new_clears_its_note(page):
+    note = refreshing_meta(page, {})
+    expect(note).to_have_text("")
+    assert not page.problems.errors
