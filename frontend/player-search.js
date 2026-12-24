@@ -222,6 +222,37 @@ window.PlayerUI = (() => {
     note.textContent = dataWarning(meta) || "";
     const sources = dataSources(meta);
     if (sources) note.after(sources);
+    if (meta?.refreshing) followRefresh(note, meta);
+  }
+
+  // The server is updating its data in the background (opening a page on old data starts it):
+  // says so, then offers a reload once there's something new. The page isn't reloaded for the
+  // person, who may be halfway through a trade. If nothing new came, the note goes back to what
+  // it said before.
+  const REFRESH_POLL_MS = 5000;
+  const REFRESH_POLLS = 60; // about 5 minutes, then stop asking
+  const dataVersion = (meta) => JSON.stringify([meta.source, meta.synced_at, meta.data]);
+  async function followRefresh(note, before) {
+    const warning = dataWarning(before);
+    note.textContent = [warning, "Getting the latest data now."].filter(Boolean).join(" ");
+    for (let i = 0; i < REFRESH_POLLS; i++) {
+      await new Promise((resolve) => setTimeout(resolve, REFRESH_POLL_MS));
+      let meta = null;
+      try {
+        const response = await request("/meta");
+        meta = response.ok ? await response.json() : null;
+      } catch {
+        // offline for a moment: ask again
+      }
+      if (!meta || meta.refreshing) continue;
+      if (dataVersion(meta) === dataVersion(before)) break;
+      const reload = el("button", "btn btn-quiet btn-small data-reload", "Reload");
+      reload.type = "button";
+      reload.addEventListener("click", () => location.reload());
+      note.replaceChildren("Newer data is ready. ", reload);
+      return;
+    }
+    note.textContent = warning || "";
   }
 
   // Each source with when it was last updated: projections (the sync), the injury report (and
