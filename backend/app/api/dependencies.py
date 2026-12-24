@@ -22,6 +22,7 @@ from app.models.trade import ScoringFormat
 from app.data import db
 from app.data.adp import load_adp
 from app.data.league_store import LeagueStore
+from app.data.ownership import OwnershipTable, load_ownership
 from app.services.injury_report import InjuryReports, build_reports
 from app.data.profile_cache import ProfileCache
 from app.data.sources.espn_athletes import EspnAthleteSource
@@ -92,6 +93,7 @@ class _Loaded:
     meta: dict
     matchups: MatchupData
     adp: dict[int, float]
+    ownership: OwnershipTable
     repo: PlayerRepository | None = None
     outlooks: dict[str, PlayerOutlook] = field(default_factory=dict)
     tags: dict[str, list[PlayerTag]] = field(default_factory=dict)
@@ -132,6 +134,9 @@ class ReloadingPlayerData:
 
     def adp(self) -> dict[int, float]:
         return self._loaded().adp
+
+    def ownership(self) -> OwnershipTable:
+        return self._loaded().ownership
 
     def tags(self) -> tuple[dict[str, list[PlayerTag]], int | None]:
         """Stat-based player tags and the season they come from."""
@@ -251,12 +256,13 @@ class ReloadingPlayerData:
                 # isn't re-read on every request.
                 return replace(previous, versions=versions)
             players = None
-        adp = self._load_adp()
+        adp = self._load_market(load_adp, {})
+        ownership = self._load_market(load_ownership, OwnershipTable())
         if players is None:
             log.warning("No player cache at %s; using sample data. Run `python -m app.data.sync`.", self._cache_path)
-            return _Loaded(versions, None, {}, MatchupData(), adp, repo=InMemoryPlayerRepository(SAMPLE_PLAYERS))
+            return _Loaded(versions, None, {}, MatchupData(), adp, ownership, repo=InMemoryPlayerRepository(SAMPLE_PLAYERS))
         meta = self._load_meta()
-        data = self._derive(_Loaded(versions, players, meta, self._load_matchups(meta), adp,
+        data = self._derive(_Loaded(versions, players, meta, self._load_matchups(meta), adp, ownership,
                                     freshness=self._load_freshness(meta)))
         log.info("Loaded %d players (%d with schedule/form outlooks) for week %d",
                  len(players), len(data.outlooks), data.as_of.week)
@@ -331,18 +337,19 @@ class ReloadingPlayerData:
             log.error("Couldn't build the injury report from %s: %s", self._db_paths[0], error)
             return build_reports(None, season, players)
 
-    def _load_adp(self) -> dict[int, float]:
+    def _load_market(self, load, empty):
+        """What `load` reads from the collected ESPN market snapshots, or `empty` without them."""
         if not self._db_paths or not self._db_paths[0].exists():
-            return {}
+            return empty
         try:
             conn = sqlite3.connect(f"file:{self._db_paths[0]}?mode=ro", uri=True)
             try:
-                return load_adp(conn)
+                return load(conn)
             finally:
                 conn.close()
         except sqlite3.Error as error:
-            log.error("Couldn't load ADP from %s: %s", self._db_paths[0], error)
-            return {}
+            log.error("Couldn't load the ESPN market from %s: %s", self._db_paths[0], error)
+            return empty
 
     def _build_outlooks(self, players, meta: dict, week: int, played: frozenset[str]) -> dict[str, PlayerOutlook]:
         if not self._db_paths or not self._db_paths[0].exists():
@@ -408,6 +415,11 @@ def get_outlooks(
 def get_adp() -> dict[int, float]:
     """Latest ESPN average draft position by ESPN id (empty without a collected database)."""
     return _data.adp()
+
+
+def get_ownership() -> OwnershipTable:
+    """How widely each player is rostered in ESPN leagues (empty without a collected database)."""
+    return _data.ownership()
 
 
 def get_stat_tags() -> tuple[dict[str, list[PlayerTag]], int | None]:

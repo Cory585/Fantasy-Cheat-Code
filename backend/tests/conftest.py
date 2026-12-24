@@ -19,12 +19,14 @@ from app.api.dependencies import (
     get_local_player_data,
     get_matchups,
     get_outlooks,
+    get_ownership,
     get_player_repository,
     get_profile_service,
     get_stat_tags,
     get_usage_data,
 )
 from app.data.league_store import LeagueStore
+from app.data.ownership import OwnershipTable
 from app.data.repository import InMemoryPlayerRepository
 from app.data.sample_players import SAMPLE_PLAYERS
 from app.main import app, limiter
@@ -64,6 +66,7 @@ def use_sample_players(tmp_path):
     leagues = LeagueStore(tmp_path / "leagues.db")
     app.dependency_overrides[get_player_repository] = lambda: InMemoryPlayerRepository(SAMPLE_PLAYERS)
     app.dependency_overrides[get_adp] = lambda: {}
+    app.dependency_overrides[get_ownership] = lambda: OwnershipTable()
     app.dependency_overrides[get_outlooks] = lambda: {}
     app.dependency_overrides[get_matchups] = lambda: (MatchupData(), {})
     app.dependency_overrides[get_data_source] = lambda: "sample"
