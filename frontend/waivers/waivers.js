@@ -1,12 +1,13 @@
 "use strict";
 
 // Waiver wire: the best players on none of this profile's league rosters, from /waivers, each
-// with its pickup score and reasons, and the bench player to drop from the chosen league.
+// with its pickup score and reasons, in tiers, and the bench player to drop from the chosen
+// league. An imported league with a waiver order also shows each claim's chance.
 // Filters live in the URL (/waivers/?h=week&pos=RB&teams=10). Names come from outside
 // providers, so they're always inserted as text.
 
 (() => {
-  const { el, plural, profileUrl, errorBlock, noteDataStatus } = window.PlayerUI;
+  const { el, plural, ordinal, profileUrl, errorBlock, noteDataStatus, formatWhen } = window.PlayerUI;
   const Store = window.LeagueStore;
   const Flags = window.Flags;
   const $ = (id) => document.getElementById(id);
@@ -35,6 +36,7 @@
   };
   let requestId = 0;
 
+  const signed = (n) => `${n >= 0 ? "+" : "−"}${fmt(Math.abs(n))}`;
   const fmt = (n) => (Math.round(n * 10) / 10).toLocaleString(undefined, { maximumFractionDigits: 1 });
 
   // ---------- URL ----------
@@ -121,6 +123,42 @@
     return list;
   }
 
+  // "Claim odds about 45%: 5 teams claim before you, and Them and Us are likeliest to want him."
+  function claimLine(claim) {
+    const line = el("p", "waiver-claim");
+    if (!claim.teams_ahead) {
+      line.append(el("strong", null, "First claim"), ": nobody is ahead of you in the waiver order.");
+      return line;
+    }
+    const level = claim.chance >= 0.65 ? "good" : claim.chance >= 0.35 ? "even" : "bad";
+    line.classList.add(`is-${level}`);
+    const names = claim.rivals.length > 1
+      ? `${claim.rivals.slice(0, -1).join(", ")} and ${claim.rivals.at(-1)}` : claim.rivals[0];
+    const rivals = names ? `, and ${names} ${claim.rivals.length > 1 ? "are" : "is"} likeliest to want him` : "";
+    line.append(el("strong", null, `Claim odds about ${Math.round(claim.chance * 100)}%`),
+      `: ${plural(claim.teams_ahead, "team")} ${claim.teams_ahead === 1 ? "claims" : "claim"} before you${rivals}.`);
+    return line;
+  }
+
+  // Rows under a heading for each tier. A tier's range is of the rows shown (Flagged hides some).
+  function tierRows(candidates) {
+    const nodes = [];
+    let tier = null;
+    for (const candidate of candidates) {
+      if (candidate.tier !== tier) {
+        tier = candidate.tier;
+        const scores = candidates.filter((c) => c.tier === tier).map((c) => c.score);
+        const [high, low] = [signed(scores[0]), signed(scores.at(-1))];
+        const heading = el("li", "waiver-tier");
+        heading.append(el("h3", "tier-name", `Tier ${tier}`),
+          el("span", "tier-range player-meta", `${high === low ? high : `${high} to ${low}`} vs replacement`));
+        nodes.push(heading);
+      }
+      nodes.push(row(candidate));
+    }
+    return nodes;
+  }
+
   function row(candidate) {
     const p = candidate.player;
     const item = el("li", `finder-item waiver-item pos-${p.position}`);
@@ -131,12 +169,14 @@
     name.href = profileUrl(p.id);
     text.append(name, el("span", "player-meta", [p.position, p.team, p.injury_status].filter(Boolean).join(", ")));
     if (candidate.opening) text.append(el("span", "chip chip-easy waiver-opening", `Opening: ${candidate.opening} out`));
-    text.append(reasonList(candidate.reasons), Flags.noteLine(p));
+    text.append(reasonList(candidate.reasons));
+    if (candidate.claim) text.append(claimLine(candidate.claim));
+    text.append(Flags.noteLine(p));
 
     // The list is ranked by score (points over a replacement-level player at the position, plus
     // role bonuses), so that's the big number; the projection itself is underneath.
     const side = el("div", "flagged-side waiver-side");
-    const score = el("span", "waiver-score", `${candidate.score >= 0 ? "+" : "−"}${fmt(Math.abs(candidate.score))}`);
+    const score = el("span", "waiver-score", signed(candidate.score));
     score.title = "Points over a replacement-level player at his position, plus bonuses for a growing role";
     score.append(el("span", "waiver-unit", " vs replacement"));
     const unit = state.report.horizon === "week" ? "pts this week" : "pts rest of season";
@@ -183,7 +223,7 @@
     renderDrop();
     const rows = shown();
     if (rows.length) {
-      els.list.replaceChildren(...rows.map(row));
+      els.list.replaceChildren(...tierRows(rows));
     } else {
       let text = "No players to pick up for these filters.";
       if (state.show === "flagged") {
@@ -201,7 +241,11 @@
       : report.excluded
       ? `${plural(report.excluded, "rostered player")} from ${where} left out.`
       : "None of your leagues has a roster yet, so nobody is left out. Add your team on My team.";
-    els.note.textContent = [excluded, ...report.warnings].join(" ");
+    const order = report.waiver_order;
+    const place = order ? `You're ${ordinal(order.position)} of ${order.teams} in the waiver order.` : "";
+    const synced = formatWhen(report.synced);
+    const asOf = synced ? `Rosters${order ? " and the order" : ""} are as of ${synced}; sync the league on My team to update them.` : "";
+    els.note.textContent = [excluded, place, asOf, ...report.warnings].filter(Boolean).join(" ");
     const when = report.horizon === "week" ? `week ${report.week}` : `the rest of the season from week ${report.week}`;
     els.status.textContent = `${plural(rows.length, "pickup")} for ${when}, ${report.teams}-team league.`;
   }
