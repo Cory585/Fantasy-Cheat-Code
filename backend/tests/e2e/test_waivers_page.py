@@ -5,6 +5,9 @@ import re
 import pytest
 from playwright.sync_api import expect
 
+from tests.e2e.test_team_import import use
+from tests.test_league_import import SLEEPER_ID, sleeper_routes
+
 pytestmark = pytest.mark.e2e
 
 
@@ -99,3 +102,35 @@ def test_failed_leagues_are_explained_and_a_failed_load_hides_the_old_drop(page)
         status=503, content_type="application/json", body='{"detail": "down", "code": "leagues_unavailable"}'))
     page.goto("/waivers/")
     expect(page.locator("#pickups-note")).to_contain_text("Your leagues couldn't be loaded")
+
+
+def test_an_imported_league_shows_tiers_and_claim_odds(page):
+    use(sleeper_routes())
+    page.goto("/team/")
+    page.fill("#import-league", SLEEPER_ID)
+    page.click("#import-find")
+    page.select_option("#import-team", "2")  # third in the waiver order; only team 1 is ahead
+    page.click("#import-run")
+    expect(page.locator("#import-status")).to_contain_text("Imported sam")
+
+    page.goto("/waivers/")
+    rows = page.locator("#waiver-list .waiver-item")
+    expect(rows.first).to_be_visible()
+    expect(page.locator("#waiver-list .waiver-tier h3").first).to_have_text("Tier 1")
+    expect(page.locator("#waiver-list > li").first).to_have_class("waiver-tier")
+    expect(page.locator(".waiver-claim")).to_have_count(rows.count())
+    expect(rows.first.locator(".waiver-claim")).to_contain_text("1 team claims before you")
+    note = page.locator("#pickups-note")
+    expect(note).to_contain_text("You're 3rd of 4 in the waiver order.")
+    expect(note).to_contain_text("Rosters and the order are as of today")
+    assert not page.problems.errors
+
+    # On a phone, the rows and headings fit.
+    page.set_viewport_size({"width": 375, "height": 800})
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_without_an_import_there_are_tiers_but_no_claim_odds(page):
+    page.goto("/waivers/")
+    expect(page.locator(".waiver-tier").first).to_be_visible()
+    expect(page.locator(".waiver-claim")).to_have_count(0)
